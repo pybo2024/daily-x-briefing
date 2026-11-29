@@ -274,10 +274,62 @@ def post_image_to_x(
     }
 
 
+def post_text_to_x(
+    text: str,
+    *,
+    dry_run: bool = False,
+    skip_if_unconfigured: bool = False,
+) -> dict[str, Any] | None:
+    """Publish a text-only Tweet via X API v2."""
+    weighted_len = x_weighted_length(text)
+    if weighted_len > X_MAX_WEIGHTED_CHARS:
+        raise ValueError(
+            f"Tweet text exceeds X weighted limit ({weighted_len}/{X_MAX_WEIGHTED_CHARS}):\n{text}"
+        )
+
+    if dry_run:
+        print("[X] Dry run mode — skipping API upload.")
+        print(f"[X] Weighted length: {weighted_len}/{X_MAX_WEIGHTED_CHARS}")
+        print(f"[X] Tweet text:\n{text}")
+        return {
+            "dry_run": True,
+            "weighted_length": weighted_len,
+            "text": text,
+        }
+
+    creds, missing = get_x_credentials()
+    if creds is None:
+        msg = f"Missing X API credentials in environment: {', '.join(missing)}"
+        if skip_if_unconfigured:
+            print(f"[X] Skipping auto-post ({msg}).")
+            return None
+        raise RuntimeError(msg)
+
+    print("[X] Publishing text-only tweet...")
+    client = tweepy.Client(
+        consumer_key=creds["api_key"],
+        consumer_secret=creds["api_secret"],
+        access_token=creds["access_token"],
+        access_token_secret=creds["access_token_secret"],
+        wait_on_rate_limit=True,
+    )
+    response = client.create_tweet(text=text)
+    tweet_id = str(response.data["id"])
+    tweet_url = f"https://x.com/i/web/status/{tweet_id}"
+    print(f"[X] Published! Tweet URL: {tweet_url}")
+    _write_step_summary(tweet_url, text)
+    return {
+        "tweet_id": tweet_id,
+        "url": tweet_url,
+        "text": text,
+    }
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Post daily briefing MP4 or image to X (Twitter)")
+    parser = argparse.ArgumentParser(description="Post daily briefing MP4, image, or text to X (Twitter)")
     parser.add_argument("--video", type=Path, default=None, help="Path to MP4 video")
     parser.add_argument("--image", type=Path, default=None, help="Path to PNG/JPG image")
+    parser.add_argument("--text-only", action="store_true", help="Publish a text-only tweet")
     parser.add_argument("--briefing", type=Path, default=None, help="Path to briefing JSON")
     parser.add_argument("--text", default=None, help="Custom tweet text (overrides briefing JSON)")
     parser.add_argument("--dry-run", action="store_true", help="Preview tweet without posting")
@@ -310,6 +362,14 @@ def main() -> None:
         tweet_text = format_briefing_tweet(data)
     else:
         tweet_text = f"📊 AI 科技 · 美股财经早报 ({today_tag})\n\n#AI #美股 #科技早报"
+
+    if args.text_only:
+        post_text_to_x(
+            tweet_text,
+            dry_run=args.dry_run,
+            skip_if_unconfigured=args.skip_if_unconfigured,
+        )
+        return
 
     if args.image is not None:
         post_image_to_x(
