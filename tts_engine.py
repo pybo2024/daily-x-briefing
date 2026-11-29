@@ -38,6 +38,35 @@ def get_audio_duration(audio_path: Path) -> float:
     return h * 3600 + m * 60 + s
 
 
+def trim_trailing_silence(audio_path: Path, pad_sec: float = 0.25) -> float:
+    """Trim excessive trailing silence from a TTS segment and return updated duration."""
+    orig_dur = get_audio_duration(audio_path)
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    tmp_path = audio_path.with_name(f"{audio_path.stem}_trim{audio_path.suffix}")
+    af_filter = (
+        f"areverse,silenceremove=start_periods=1:start_duration=0.05:start_threshold=-42dB,"
+        f"areverse,apad=pad_dur={pad_sec:.2f}"
+    )
+    proc = subprocess.run(
+        [ffmpeg_exe, "-y", "-i", str(audio_path), "-af", af_filter, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="ignore",
+    )
+    if proc.returncode == 0 and tmp_path.exists():
+        trimmed_dur = get_audio_duration(tmp_path)
+        if trimmed_dur >= 0.4 and trimmed_dur < orig_dur - 0.3:
+            tmp_path.replace(audio_path)
+            print(
+                f"[TTS] Trimmed trailing silence on {audio_path.name}: "
+                f"{orig_dur:.2f}s -> {trimmed_dur:.2f}s"
+            )
+            return trimmed_dur
+        tmp_path.unlink(missing_ok=True)
+    return orig_dur
+
+
 def split_caption_chunks(text: str, max_chars: int = 18) -> list[str]:
     """Split Chinese narration into readable short caption lines."""
     raw_parts = re.split(r"[，。！？；：、\n]+", text.strip())
@@ -181,7 +210,7 @@ def synthesize_narration_segments(
         if not synthesized:
             asyncio.run(_synth_segment_async(text, mp3_path, voice=voice, rate=rate))
 
-        duration = get_audio_duration(mp3_path)
+        duration = trim_trailing_silence(mp3_path)
 
         chunks = split_caption_chunks(text)
         total_weight = sum(max(len(c), 1) for c in chunks)
