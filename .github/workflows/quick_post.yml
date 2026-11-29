@@ -7,6 +7,16 @@ on:
         description: "Tweet text (<= 280 weighted chars for standard X accounts)"
         required: true
         type: string
+      image_base64:
+        description: "Optional base64-encoded PNG/JPG image"
+        required: false
+        default: ""
+        type: string
+      image_path:
+        description: "Optional repo-relative path to PNG/JPG image"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   post-text:
@@ -21,12 +31,21 @@ jobs:
       - name: Install Python dependencies
         run: uv sync
 
-      - name: Publish text tweet to X
+      - name: Publish tweet to X
         env:
           TWEET_TEXT: ${{ github.event.inputs.text }}
+          IMAGE_BASE64: ${{ github.event.inputs.image_base64 }}
+          IMAGE_PATH: ${{ github.event.inputs.image_path }}
           X_API_KEY: ${{ secrets.X_API_KEY }}
           X_API_SECRET: ${{ secrets.X_API_SECRET }}
           X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
           X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
         run: |
-          uv run python post_to_x.py --text-only --text "$TWEET_TEXT"
+          if [ -n "$IMAGE_BASE64" ]; then
+            IMG_FILE=$(uv run python -c 'import base64, os; data = base64.b64decode(os.environ["IMAGE_BASE64"]); ext = "png" if data.startswith(b"\x89PNG") else "jpg"; p = f"/tmp/tweet_image.{ext}"; open(p, "wb").write(data); print(p)')
+            uv run python post_to_x.py --image "$IMG_FILE" --text "$TWEET_TEXT"
+          elif [ -n "$IMAGE_PATH" ]; then
+            uv run python post_to_x.py --image "$IMAGE_PATH" --text "$TWEET_TEXT"
+          else
+            uv run python post_to_x.py --text-only --text "$TWEET_TEXT"
+          fi
