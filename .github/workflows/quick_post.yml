@@ -1,0 +1,32 @@
+name: Quick Text Post to X
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Tweet text (<= 280 weighted chars for standard X accounts)"
+        required: true
+        type: string
+
+jobs:
+  post-text:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install Python dependencies
+        run: uv sync
+
+      - name: Publish text tweet to X
+        env:
+          TWEET_TEXT: ${{ github.event.inputs.text }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+        run: |
+          uv run python post_to_x.py --text-only --text "$TWEET_TEXT"
