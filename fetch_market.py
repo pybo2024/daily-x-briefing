@@ -34,6 +34,15 @@ PREMARKET_INDICES: list[tuple[str, str]] = [
     ("CL=F", "WTI原油"),
 ]
 
+PREMARKET_AI: list[tuple[str, str]] = [
+    ("PLTR", "Palantir"),
+    ("ORCL", "甲骨文"),
+    ("ARM", "Arm"),
+    ("SMCI", "超微电脑"),
+    ("VRT", "Vertiv"),
+    ("APP", "AppLovin"),
+]
+
 WATCHLIST: dict[str, list[tuple[str, str]]] = {
     "indices": [
         ("^GSPC", "标普500"),
