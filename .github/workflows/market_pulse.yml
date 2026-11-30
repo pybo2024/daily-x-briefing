@@ -1,4 +1,4 @@
-name: US Market Pulse (Open / Intraday / Close)
+name: US Market Pulse (Premarket / Open / Intraday / Close)
 
 on:
   workflow_dispatch:
@@ -8,6 +8,7 @@ on:
         type: choice
         options:
           - auto
+          - premarket
           - open
           - intraday
           - close
@@ -17,7 +18,7 @@ on:
         type: boolean
         required: false
         default: true
-  # Triggered on NYSE weekdays (09:40 / 13:00 / 16:10 America/New_York)
+  # Triggered on NYSE weekdays (08:30 / 09:40 / 13:00 / 16:10 America/New_York)
   # via external cron calling workflow_dispatch. Non-trading days are skipped automatically.
 
 jobs:

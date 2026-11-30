@@ -21,10 +21,18 @@ from fetch_news import GEMINI_MODELS, RETRYABLE_HTTP_CODES, RETRY_DELAYS, _strip
 ET_TZ = ZoneInfo("America/New_York")
 
 SESSION_LABELS = {
+    "premarket": "盘前速览",
     "open": "开盘快报",
     "intraday": "盘中巡检",
     "close": "收盘总结",
 }
+
+PREMARKET_INDICES: list[tuple[str, str]] = [
+    ("ES=F", "标普期货"),
+    ("NQ=F", "纳指期货"),
+    ("YM=F", "道指期货"),
+    ("CL=F", "WTI原油"),
+]
 
 WATCHLIST: dict[str, list[tuple[str, str]]] = {
     "indices": [
@@ -75,9 +83,11 @@ def is_nyse_trading_day(target_date: date | None = None) -> bool:
 
 
 def detect_session(et_dt: datetime | None = None) -> str:
-    """Infer open / intraday / close from current US Eastern time."""
+    """Infer premarket / open / intraday / close from current US Eastern time."""
     dt = et_dt or now_et()
     minutes = dt.hour * 60 + dt.minute
+    if minutes < 9 * 60 + 30:
+        return "premarket"
     if minutes < 11 * 60 + 30:
         return "open"
     if minutes < 15 * 60 + 45:
@@ -85,21 +95,36 @@ def detect_session(et_dt: datetime | None = None) -> str:
     return "close"
 
 
-def _fetch_single_quote(symbol: str, name: str) -> dict[str, Any]:
+def _fetch_single_quote(symbol: str, name: str, *, premarket: bool = False) -> dict[str, Any]:
     """Fetch latest price and % change vs previous close for a single symbol."""
     price: float | None = None
     prev_close: float | None = None
+    display_sym = symbol.replace("^", "").replace("-USD", "").replace("=F", "")
 
     ticker = yf.Ticker(symbol)
-    try:
-        fi = ticker.fast_info
-        last_p = fi.get("lastPrice") or fi.get("regularMarketPrice")
-        prev_c = fi.get("previousClose") or fi.get("regularMarketPreviousClose")
-        if last_p is not None and prev_c is not None and float(prev_c) > 0:
-            price = float(last_p)
-            prev_close = float(prev_c)
-    except Exception:
-        pass
+
+    # During US pre-market, equities/ETFs trade on extended-hours books.
+    if premarket and not symbol.startswith("^") and not symbol.endswith(("=F", "-USD")):
+        try:
+            info = ticker.info or {}
+            pre_p = info.get("preMarketPrice")
+            base_c = info.get("regularMarketPrice") or info.get("previousClose")
+            if pre_p is not None and base_c is not None and float(base_c) > 0:
+                price = float(pre_p)
+                prev_close = float(base_c)
+        except Exception:
+            pass
+
+    if price is None or prev_close is None:
+        try:
+            fi = ticker.fast_info
+            last_p = fi.get("lastPrice") or fi.get("regularMarketPrice")
+            prev_c = fi.get("previousClose") or fi.get("regularMarketPreviousClose")
+            if last_p is not None and prev_c is not None and float(prev_c) > 0:
+                price = float(last_p)
+                prev_close = float(prev_c)
+        except Exception:
+            pass
 
     if price is None or prev_close is None:
         try:
@@ -118,7 +143,7 @@ def _fetch_single_quote(symbol: str, name: str) -> dict[str, Any]:
     if price is None or not prev_close:
         return {
             "symbol": symbol,
-            "display_symbol": symbol.replace("^", "").replace("-USD", ""),
+            "display_symbol": display_sym,
             "name": name,
             "price": None,
             "change_pct": None,
@@ -127,7 +152,7 @@ def _fetch_single_quote(symbol: str, name: str) -> dict[str, Any]:
     change_pct = ((price - prev_close) / prev_close) * 100.0
     return {
         "symbol": symbol,
-        "display_symbol": symbol.replace("^", "").replace("-USD", ""),
+        "display_symbol": display_sym,
         "name": name,
         "price": round(price, 2),
         "prev_close": round(prev_close, 2),
@@ -135,13 +160,14 @@ def _fetch_single_quote(symbol: str, name: str) -> dict[str, Any]:
     }
 
 
-def fetch_all_quotes() -> dict[str, list[dict[str, Any]]]:
-    """Fetch quotes for all tracked sectors."""
+def fetch_all_quotes(*, premarket: bool = False) -> dict[str, list[dict[str, Any]]]:
+    """Fetch quotes for all tracked sectors (uses index futures in pre-market)."""
     result: dict[str, list[dict[str, Any]]] = {}
     for sector, items in WATCHLIST.items():
+        active_items = PREMARKET_INDICES if (premarket and sector == "indices") else items
         sector_quotes = []
-        for sym, name in items:
-            sector_quotes.append(_fetch_single_quote(sym, name))
+        for sym, name in active_items:
+            sector_quotes.append(_fetch_single_quote(sym, name, premarket=premarket))
         result[sector] = sector_quotes
     return result
 
@@ -305,10 +331,12 @@ def _build_deterministic_summary(
 ) -> dict[str, Any]:
     """Fallback summary built directly from live quotes if Gemini is unavailable."""
     idx_map = {q["display_symbol"]: q for q in quotes.get("indices", [])}
-    spx = idx_map.get("GSPC", {})
-    ixic = idx_map.get("IXIC", {})
+    spx = idx_map.get("GSPC") or idx_map.get("ES") or {}
+    ixic = idx_map.get("IXIC") or idx_map.get("NQ") or {}
     spx_chg = spx.get("change_pct") or 0.0
     ixic_chg = ixic.get("change_pct") or 0.0
+    spx_lbl = "标普期货" if session == "premarket" else "标普"
+    ixic_lbl = "纳指期货" if session == "premarket" else "纳指"
 
     if ixic_chg >= 0.6 and spx_chg >= 0.4:
         sentiment = "偏强"
@@ -344,9 +372,9 @@ def _build_deterministic_summary(
     )
 
     session_cn = SESSION_LABELS.get(session, "盘面")
-    card_headline = f"纳指 {ixic_chg:+.2f}% · 半导体与加密板块聚焦"
+    card_headline = f"{ixic_lbl} {ixic_chg:+.2f}% · 半导体与加密板块聚焦"
     tweet_summary = (
-        f"美股{session_cn}：标普 {spx_chg:+.2f}%、纳指 {ixic_chg:+.2f}%，大盘整体{sentiment}。"
+        f"美股{session_cn}：{spx_lbl} {spx_chg:+.2f}%、{ixic_lbl} {ixic_chg:+.2f}%，大盘整体{sentiment}。"
         f"权重股 {mag_desc}；半导体关注 {semi_desc}；加密概念 {crypto_desc}。"
     )
 
@@ -354,7 +382,7 @@ def _build_deterministic_summary(
         "card_headline": card_headline,
         "sentiment": sentiment,
         "card_bullets": [
-            {"label": "大盘风向", "text": f"标普 {spx_chg:+.2f}%、纳指 {ixic_chg:+.2f}%，市场情绪{sentiment}。"},
+            {"label": "大盘风向", "text": f"{spx_lbl} {spx_chg:+.2f}%、{ixic_lbl} {ixic_chg:+.2f}%，市场情绪{sentiment}。"},
             {"label": "半导体·AI", "text": f"{semi_desc}，科技权重 {mag_desc}。"},
             {"label": "加密概念", "text": f"{crypto_desc}，留意链上风险偏好变化。"},
         ],
@@ -370,8 +398,9 @@ def build_market_snapshot(session: str = "auto", output_path: Path | None = None
     if resolved_session not in SESSION_LABELS:
         raise ValueError(f"Unsupported session: {resolved_session}")
 
+    is_premarket = resolved_session == "premarket"
     print(f"[Market] Fetching quotes for ET {et_now.strftime('%Y-%m-%d %H:%M')} ({resolved_session})...")
-    quotes = fetch_all_quotes()
+    quotes = fetch_all_quotes(premarket=is_premarket)
     mover_news = fetch_mover_news(quotes, top_n=3)
 
     rss_items = [
