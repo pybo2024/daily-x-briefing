@@ -104,7 +104,34 @@ def detect_session(et_dt: datetime | None = None) -> str:
     return "close"
 
 
-def _fetch_single_quote(symbol: str, name: str, *, premarket: bool = False) -> dict[str, Any]:
+def _fetch_intraday_sparkline(ticker: yf.Ticker, max_points: int = 24) -> list[float]:
+    """Fetch a lightweight intraday close series for SVG sparkline rendering."""
+    series: list[float] = []
+    for period, interval in (("1d", "15m"), ("5d", "1h")):
+        try:
+            hist = ticker.history(period=period, interval=interval, auto_adjust=False)
+            if not hist.empty and "Close" in hist:
+                closes = hist["Close"].dropna()
+                if len(closes) >= 3:
+                    raw = [round(float(v), 2) for v in closes.tolist()]
+                    if len(raw) > max_points:
+                        step = (len(raw) - 1) / (max_points - 1)
+                        series = [raw[round(i * step)] for i in range(max_points)]
+                    else:
+                        series = raw
+                    break
+        except Exception:
+            continue
+    return series
+
+
+def _fetch_single_quote(
+    symbol: str,
+    name: str,
+    *,
+    premarket: bool = False,
+    include_sparkline: bool = False,
+) -> dict[str, Any]:
     """Fetch latest price and % change vs previous close for a single symbol."""
     price: float | None = None
     prev_close: float | None = None
@@ -149,17 +176,22 @@ def _fetch_single_quote(symbol: str, name: str, *, premarket: bool = False) -> d
         except Exception as exc:
             print(f"[Market] Failed {symbol}: {exc}")
 
+    sparkline = _fetch_intraday_sparkline(ticker) if include_sparkline else []
+
     if price is None or not prev_close:
-        return {
+        quote: dict[str, Any] = {
             "symbol": symbol,
             "display_symbol": display_sym,
             "name": name,
             "price": None,
             "change_pct": None,
         }
+        if include_sparkline:
+            quote["sparkline"] = sparkline
+        return quote
 
     change_pct = ((price - prev_close) / prev_close) * 100.0
-    return {
+    quote = {
         "symbol": symbol,
         "display_symbol": display_sym,
         "name": name,
@@ -167,6 +199,9 @@ def _fetch_single_quote(symbol: str, name: str, *, premarket: bool = False) -> d
         "prev_close": round(prev_close, 2),
         "change_pct": round(change_pct, 2),
     }
+    if include_sparkline:
+        quote["sparkline"] = sparkline
+    return quote
 
 
 def fetch_all_quotes(*, premarket: bool = False) -> dict[str, list[dict[str, Any]]]:
@@ -184,7 +219,14 @@ def fetch_all_quotes(*, premarket: bool = False) -> dict[str, list[dict[str, Any
             out_key = sector
         sector_quotes = []
         for sym, name in active_items:
-            sector_quotes.append(_fetch_single_quote(sym, name, premarket=premarket))
+            sector_quotes.append(
+                _fetch_single_quote(
+                    sym,
+                    name,
+                    premarket=premarket,
+                    include_sparkline=(out_key == "indices"),
+                )
+            )
         result[out_key] = sector_quotes
     return result
 
