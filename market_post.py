@@ -74,7 +74,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--session",
-        choices=["auto", "open", "intraday", "close"],
+        choices=["auto", "premarket", "open", "intraday", "close"],
         default="auto",
         help="Market session to summarize (default: auto by ET clock)",
     )
