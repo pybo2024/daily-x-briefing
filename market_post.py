@@ -31,6 +31,35 @@ def _limit_cashtags(text: str, max_cashtags: int = 1) -> str:
     return re.sub(r"\$([A-Za-z]{1,6})\b", _repl, text)
 
 
+def _trim_to_sentence(text: str, max_weight: int) -> str:
+    """Trim text to fit max_weight at a clean sentence/clause boundary (no mid-sentence '...')."""
+    if x_weighted_length(text) <= max_weight:
+        return text
+
+    # Collect prefix within max_weight
+    chars: list[str] = []
+    used = 0
+    for ch in text:
+        w = 1 if ord(ch) <= 0x10FF else 2
+        if used + w > max_weight:
+            break
+        chars.append(ch)
+        used += w
+    prefix = "".join(chars)
+
+    # Prefer ending at a full sentence/semicolon stop, then comma
+    for stops in ("。！？；", "，"):
+        cut = max((prefix.rfind(s) for s in stops), default=-1)
+        if cut >= len(prefix) // 3:
+            trimmed = prefix[: cut + 1].rstrip()
+            if trimmed[-1] in "；，":
+                trimmed = trimmed[:-1] + "。"
+            if x_weighted_length(trimmed) <= max_weight:
+                return trimmed
+
+    return _truncate_weighted(text, max_weight)
+
+
 def format_market_tweet(
     snapshot: dict[str, Any], max_weighted_len: int = X_MAX_WEIGHTED_CHARS
 ) -> str:
@@ -50,11 +79,11 @@ def format_market_tweet(
         candidate = f"{header}\n\n{reason}\n\n{takeaway_line}"
         if x_weighted_length(candidate) <= max_weighted_len:
             return candidate
-        # Trim reason first so the sharp takeaway is preserved intact
+        # Trim reason at a clean sentence boundary so both reason and takeaway read completely
         fixed = f"{header}\n\n\n\n{takeaway_line}"
         reason_budget = max_weighted_len - x_weighted_length(fixed)
         if reason_budget >= 30:
-            trimmed_reason = _truncate_weighted(reason, reason_budget)
+            trimmed_reason = _trim_to_sentence(reason, reason_budget)
             return f"{header}\n\n{trimmed_reason}\n\n{takeaway_line}"
 
     body = fallback_body or reason or takeaway
@@ -64,7 +93,7 @@ def format_market_tweet(
 
     overhead = x_weighted_length(f"{header}\n\n")
     budget = max(40, max_weighted_len - overhead)
-    trimmed_body = _truncate_weighted(body, budget)
+    trimmed_body = _trim_to_sentence(body, budget)
     return _truncate_weighted(f"{header}\n\n{trimmed_body}", max_weighted_len)
 
 
