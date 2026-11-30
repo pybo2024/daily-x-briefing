@@ -51,13 +51,17 @@ def fetch_rss_items(limit_per_feed: int = 5) -> list[dict[str, str]]:
             for entry in parsed.entries[:limit_per_feed]:
                 title = _clean_text(getattr(entry, "title", ""))
                 summary = _clean_text(getattr(entry, "summary", ""))
+                published = _clean_text(
+                    getattr(entry, "published", "") or getattr(entry, "updated", "")
+                )
                 if title:
                     collected.append(
                         {
                             "category": category,
                             "source": source_name,
                             "title": title,
-                            "summary": summary[:200],
+                            "summary": summary[:600],
+                            "published": published,
                             "link": getattr(entry, "link", ""),
                         }
                     )
@@ -79,18 +83,31 @@ def _summarize_with_gemini(
 ) -> dict[str, Any] | None:
     """Call Gemini REST API to curate 5 structured Chinese briefing items."""
     headlines_text = "\n".join(
-        f"- [{it['category']} | {it['source']}] {it['title']} — {it['summary']}"
+        f"- [{it['category']} | {it['source']}"
+        + (f" | {it['published']}" if it.get("published") else "")
+        + f"] {it['title']} — {it['summary']}"
         for it in rss_items
     )
 
-    prompt = f"""你是一位专业的美股财经与 AI 科技早报主编。今天是 {today_str}。
-请根据以下最新抓取的原始资讯，精选并编译成一份适合 4:5 竖屏短视频的中文早报 JSON（严格输出合法 JSON，不要 markdown 代码块）。
+    prompt = f"""你是一位严谨专业的美股财经与 AI 科技早报主编。今天是 {today_str}。
+请严格根据以下最新抓取的原始资讯，精选并编译成一份适合 4:5 竖屏短视频的中文早报 JSON（严格输出合法 JSON，不要 markdown 代码块）。
 
-要求：
+核心红线（事实准确性与数量级校验，违反将导致严重事故）：
+A. **严禁脑补或使用过时训练记忆**：所有新闻的事实、数字、公司状态（是否已上市、当前市值/估值、融资轮次、营收规模、股价）必须 100% 来源于下方「原始资讯」。原始资讯中没有明确给出的估值、市值、融资金额或百分比，**严禁凭借训练记忆自行补全或猜测**（例如绝不能凭旧年份记忆把已上市或万亿市值公司写成“估值刚破百亿”）。
+B. **严禁混淆财经口径**：必须严格区分 **估值/市值（Valuation / Market Cap）**、**营收/年化营收（Revenue / ARR / Run Rate）**、**融资/IPO 募资额（Funding / IPO Proceeds）**、**资本开支/算力承诺（CapEx / Commitments）** 与 **单月/单季增量**，绝不可将营收、募资或投资额错写成「估值」或「市值」。
+C. **严格核对中英文金额数量级换算**：
+   - `1 million` = `100 万`；`10 million` = `1000 万`；`100 million` = `1 亿`
+   - `1 billion` = `10 亿`；`10 billion` = `100 亿（百亿）`；`100 billion` = `1000 亿（千亿）`
+   - `1 trillion` = `1 万亿`（例如 `$1.5T` = `1.5 万亿美元`，绝不可错写为百亿或千亿）
+   - 在标题、`metric_value` 与正文中使用金额前，先核对英文原单位（M / B / T）再换算，并写清口径。
+D. **信息不完整则不硬写数字**：如果某条原始资讯摘要过短、数字口径模糊或缺少上下文，请只转述原文明确给出的事实，或改选另一条信息完整的原始资讯，不要强行凑数字或拔高标题。
+E. **术语规范**：遇到美国购物节 `"Black Friday"` 时译为「黑五购物季」或「感恩节次日」，不要直译为「黑色星期五」。
+
+输出结构要求：
 1. 必须包含 5 条新闻（`items` 数组长度必须为 5）：覆盖 AI/科技热点与美股/财经动态，第 5 条可以是行业快讯或「事实边界/风险提示」（基于现有信息客观表述，不编造未出现的数据）。
 2. 每条新闻包含：
    - `tag`: 简短分类标签（如 "AI 算力 · 美股风向"）
-   - `title`: 12~20 字中文主标题
+   - `title`: 12~20 字中文主标题（严格忠于原文事实与数量级）
    - `summary`: 18~28 字一句话摘要（用于总览页）
    - `narration`: 45~65 字自然口语播报稿（适合女声朗读，避免英文缩写堆砌）
    - `hero_card`: {{"badge": "8~12字小标签", "title": "14~22字核心结论", "subtitle": "18~30字补充说明", "metric_value": "2~6字关键数字或状态", "metric_label": "4~6字指标名"}}
@@ -113,7 +130,7 @@ def _summarize_with_gemini(
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "temperature": 0.4,
+                "temperature": 0.2,
             },
         }
     ).encode("utf-8")
@@ -147,7 +164,14 @@ def _summarize_with_gemini(
                     parsed.setdefault(
                         "outro_narration", "以上就是今天的全部早报内容，感谢收看，我们明天见。"
                     )
-                    print(f"[0/4] Gemini ({model}) generated 5 fresh briefing items.")
+                    print(f"[0/4] Gemini ({model}) generated 5 fresh briefing items:")
+                    for idx, it in enumerate(parsed["items"], start=1):
+                        hero = it.get("hero_card") or {}
+                        print(
+                            f"  {idx}. {it.get('title', '')} "
+                            f"[{hero.get('metric_label', '')}: {hero.get('metric_value', '')}] "
+                            f"({it.get('source', '')})"
+                        )
                     return parsed
                 print(
                     f"[Gemini:{model}] Unexpected JSON shape: "
