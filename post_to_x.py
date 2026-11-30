@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,37 @@ from typing import Any
 import tweepy
 
 X_MAX_WEIGHTED_CHARS = 280
+
+
+def _extract_tweet_id(quote_tweet: str | None) -> str | None:
+    """Extract numeric tweet ID from a raw ID or x.com/twitter.com status URL."""
+    if not quote_tweet:
+        return None
+    raw = quote_tweet.strip()
+    if not raw:
+        return None
+    if raw.isdigit():
+        return raw
+    match = re.search(r"/status/(\d+)", raw)
+    if match:
+        return match.group(1)
+    raise ValueError(f"Invalid quote tweet ID or URL: {quote_tweet}")
+
+
+def _pop_trailing_quote_url(text: str) -> tuple[str, str | None]:
+    """If text ends with a standalone X/Twitter status URL line, strip it and return its tweet ID."""
+    lines = text.rstrip().splitlines()
+    if not lines:
+        return text, None
+    last = lines[-1].strip()
+    match = re.fullmatch(
+        r"https?://(?:www\.)?(?:x\.com|twitter\.com)/[^/\s]+/status/(\d+)(?:\?\S*)?",
+        last,
+    )
+    if not match:
+        return text, None
+    cleaned = "\n".join(lines[:-1]).rstrip()
+    return cleaned, match.group(1)
 
 
 def x_weighted_length(text: str) -> int:
@@ -51,15 +83,14 @@ def format_briefing_tweet(
     items = briefing_data.get("items", [])[:5]
 
     header = f"📊 {edition} ({date_str})" if date_str else f"📊 {edition}"
-    footer = "#AI #美股 #科技早报"
 
     titles = [str(it.get("title", "")).strip() for it in items if it.get("title")]
     if not titles:
-        return _truncate_weighted(f"{header}\n\n{footer}", max_weighted_len)
+        return _truncate_weighted(header, max_weighted_len)
 
     # 1) Try including all 5 headlines
     body_all = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(titles))
-    candidate = f"{header}\n\n{body_all}\n\n{footer}"
+    candidate = f"{header}\n\n{body_all}"
     if x_weighted_length(candidate) <= max_weighted_len:
         return candidate
 
@@ -69,18 +100,18 @@ def format_briefing_tweet(
             continue
         more_line = f"……完整 {len(titles)} 条速览见视频"
         subset_lines = [f"{i + 1}. {t}" for i, t in enumerate(titles[:count])]
-        candidate = "\n".join([header, "", *subset_lines, more_line, "", footer])
+        candidate = "\n".join([header, "", *subset_lines, more_line])
         if x_weighted_length(candidate) <= max_weighted_len:
             return candidate
 
     # 3) Fallback: truncate top 3 headlines to fit strictly within limit
-    fixed_overhead = x_weighted_length(f"{header}\n\n1. \n2. \n3. \n\n{footer}")
+    fixed_overhead = x_weighted_length(f"{header}\n\n1. \n2. \n3. ")
     per_item_budget = max(12, (max_weighted_len - fixed_overhead) // min(3, len(titles)))
     trimmed = [
         f"{i + 1}. {_truncate_weighted(t, per_item_budget)}"
         for i, t in enumerate(titles[:3])
     ]
-    candidate = "\n".join([header, "", *trimmed, "", footer])
+    candidate = "\n".join([header, "", *trimmed])
     return _truncate_weighted(candidate, max_weighted_len)
 
 
@@ -126,6 +157,7 @@ def post_video_to_x(
     video_path: Path,
     text: str,
     *,
+    quote_tweet_id: str | None = None,
     dry_run: bool = False,
     skip_if_unconfigured: bool = False,
 ) -> dict[str, Any] | None:
@@ -146,11 +178,14 @@ def post_video_to_x(
         print("[X] Dry run mode — skipping API upload.")
         print(f"[X] Video: {video_path} ({size_mb:.2f} MB)")
         print(f"[X] Weighted length: {weighted_len}/{X_MAX_WEIGHTED_CHARS}")
+        if quote_tweet_id:
+            print(f"[X] Quote Tweet ID: {quote_tweet_id}")
         print(f"[X] Tweet text:\n{text}")
         return {
             "dry_run": True,
             "video": str(video_path),
             "weighted_length": weighted_len,
+            "quote_tweet_id": quote_tweet_id,
             "text": text,
         }
 
@@ -186,7 +221,10 @@ def post_video_to_x(
         access_token_secret=creds["access_token_secret"],
         wait_on_rate_limit=True,
     )
-    response = client.create_tweet(text=text, media_ids=[media_id])
+    kwargs: dict[str, Any] = {"text": text, "media_ids": [media_id]}
+    if quote_tweet_id:
+        kwargs["quote_tweet_id"] = quote_tweet_id
+    response = client.create_tweet(**kwargs)
     tweet_id = str(response.data["id"])
     tweet_url = f"https://x.com/i/web/status/{tweet_id}"
     print(f"[X] Published! Tweet URL: {tweet_url}")
@@ -203,6 +241,7 @@ def post_image_to_x(
     image_path: Path,
     text: str,
     *,
+    quote_tweet_id: str | None = None,
     dry_run: bool = False,
     skip_if_unconfigured: bool = False,
 ) -> dict[str, Any] | None:
@@ -223,11 +262,14 @@ def post_image_to_x(
         print("[X] Dry run mode — skipping API upload.")
         print(f"[X] Image: {image_path} ({size_kb:.1f} KB)")
         print(f"[X] Weighted length: {weighted_len}/{X_MAX_WEIGHTED_CHARS}")
+        if quote_tweet_id:
+            print(f"[X] Quote Tweet ID: {quote_tweet_id}")
         print(f"[X] Tweet text:\n{text}")
         return {
             "dry_run": True,
             "image": str(image_path),
             "weighted_length": weighted_len,
+            "quote_tweet_id": quote_tweet_id,
             "text": text,
         }
 
@@ -261,7 +303,10 @@ def post_image_to_x(
         access_token_secret=creds["access_token_secret"],
         wait_on_rate_limit=True,
     )
-    response = client.create_tweet(text=text, media_ids=[media_id])
+    kwargs: dict[str, Any] = {"text": text, "media_ids": [media_id]}
+    if quote_tweet_id:
+        kwargs["quote_tweet_id"] = quote_tweet_id
+    response = client.create_tweet(**kwargs)
     tweet_id = str(response.data["id"])
     tweet_url = f"https://x.com/i/web/status/{tweet_id}"
     print(f"[X] Published! Tweet URL: {tweet_url}")
@@ -277,6 +322,7 @@ def post_image_to_x(
 def post_text_to_x(
     text: str,
     *,
+    quote_tweet_id: str | None = None,
     dry_run: bool = False,
     skip_if_unconfigured: bool = False,
 ) -> dict[str, Any] | None:
@@ -290,10 +336,13 @@ def post_text_to_x(
     if dry_run:
         print("[X] Dry run mode — skipping API upload.")
         print(f"[X] Weighted length: {weighted_len}/{X_MAX_WEIGHTED_CHARS}")
+        if quote_tweet_id:
+            print(f"[X] Quote Tweet ID: {quote_tweet_id}")
         print(f"[X] Tweet text:\n{text}")
         return {
             "dry_run": True,
             "weighted_length": weighted_len,
+            "quote_tweet_id": quote_tweet_id,
             "text": text,
         }
 
@@ -305,7 +354,7 @@ def post_text_to_x(
             return None
         raise RuntimeError(msg)
 
-    print("[X] Publishing text-only tweet...")
+    print("[X] Publishing text-only tweet..." + (f" (quoting {quote_tweet_id})" if quote_tweet_id else ""))
     client = tweepy.Client(
         consumer_key=creds["api_key"],
         consumer_secret=creds["api_secret"],
@@ -313,7 +362,10 @@ def post_text_to_x(
         access_token_secret=creds["access_token_secret"],
         wait_on_rate_limit=True,
     )
-    response = client.create_tweet(text=text)
+    kwargs: dict[str, Any] = {"text": text}
+    if quote_tweet_id:
+        kwargs["quote_tweet_id"] = quote_tweet_id
+    response = client.create_tweet(**kwargs)
     tweet_id = str(response.data["id"])
     tweet_url = f"https://x.com/i/web/status/{tweet_id}"
     print(f"[X] Published! Tweet URL: {tweet_url}")
@@ -332,6 +384,7 @@ def main() -> None:
     parser.add_argument("--text-only", action="store_true", help="Publish a text-only tweet")
     parser.add_argument("--briefing", type=Path, default=None, help="Path to briefing JSON")
     parser.add_argument("--text", default=None, help="Custom tweet text (overrides briefing JSON)")
+    parser.add_argument("--quote-tweet", default=None, help="Tweet ID or URL to quote-tweet")
     parser.add_argument("--dry-run", action="store_true", help="Preview tweet without posting")
     parser.add_argument(
         "--skip-if-unconfigured",
@@ -344,6 +397,8 @@ def main() -> None:
         help="Allow posting even if briefing used sample_briefing.json fallback",
     )
     args = parser.parse_args()
+
+    quote_tweet_id = _extract_tweet_id(args.quote_tweet)
 
     root = Path(__file__).parent
     today_tag = datetime.now().strftime("%Y-%m-%d")
@@ -361,11 +416,15 @@ def main() -> None:
             return
         tweet_text = format_briefing_tweet(data)
     else:
-        tweet_text = f"📊 AI 科技 · 美股财经早报 ({today_tag})\n\n#AI #美股 #科技早报"
+        tweet_text = f"📊 AI 科技 · 美股财经早报 ({today_tag})"
+
+    if quote_tweet_id is None:
+        tweet_text, quote_tweet_id = _pop_trailing_quote_url(tweet_text)
 
     if args.text_only:
         post_text_to_x(
             tweet_text,
+            quote_tweet_id=quote_tweet_id,
             dry_run=args.dry_run,
             skip_if_unconfigured=args.skip_if_unconfigured,
         )
@@ -375,6 +434,7 @@ def main() -> None:
         post_image_to_x(
             args.image,
             tweet_text,
+            quote_tweet_id=quote_tweet_id,
             dry_run=args.dry_run,
             skip_if_unconfigured=args.skip_if_unconfigured,
         )
@@ -384,6 +444,7 @@ def main() -> None:
     post_video_to_x(
         video_path,
         tweet_text,
+        quote_tweet_id=quote_tweet_id,
         dry_run=args.dry_run,
         skip_if_unconfigured=args.skip_if_unconfigured,
     )
