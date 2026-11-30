@@ -46,7 +46,10 @@ def _fmt_price(price: float | None, is_btc: bool = False) -> str:
 def _fmt_chg(chg: float | None) -> str:
     if chg is None:
         return "--"
-    return f"{chg:+.2f}%"
+    val = 0.0 if abs(chg) < 0.005 else chg
+    if val == 0.0:
+        return "0.00%"
+    return f"{val:+.2f}%"
 
 
 def _build_sparkline_svg(
@@ -57,7 +60,7 @@ def _build_sparkline_svg(
     price: float | None = None,
     grad_id: str = "sp0",
     width: int = 206,
-    height: int = 44,
+    height: int = 54,
 ) -> str:
     """Build an inline SVG intraday sparkline with area fill and baseline."""
     pts_data = [float(v) for v in (values or []) if v is not None]
@@ -81,7 +84,7 @@ def _build_sparkline_svg(
     lo = min(all_vals)
     hi = max(all_vals)
     span = hi - lo or 1.0
-    pad_y = 5.0
+    pad_y = 6.0
     usable_h = height - pad_y * 2
 
     def _y(val: float) -> float:
@@ -112,7 +115,7 @@ def _build_sparkline_svg(
         f'stroke="{color}" stroke-opacity="0.30" stroke-dasharray="3 3" stroke-width="1"/>'
         f'  <polyline points="{poly}" fill="none" stroke="{color}" '
         f'stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
-        f'  <circle cx="{end_x:.1f}" cy="{end_y:.1f}" r="3.2" fill="{color}"/>'
+        f'  <circle cx="{end_x:.1f}" cy="{end_y:.1f}" r="3.4" fill="{color}"/>'
         f'</svg>'
     )
 
@@ -149,10 +152,11 @@ def _render_sector_block(title: str, sub: str, items: list[dict[str, Any]]) -> s
             f'  {_build_momentum_meter(q.get("change_pct"), color)}'
             f'</div>'
         )
+    weight = max(1, len(items))
     return (
-        f'<div class="sector-block">'
+        f'<div class="sector-block" style="flex:{weight};">'
         f'  <div class="mono sector-head"><span>{title}</span><span class="sector-sub">{sub}</span></div>'
-        f'  {rows}'
+        f'  <div class="sector-rows">{rows}</div>'
         f'</div>'
     )
 
@@ -182,6 +186,7 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
     indices_html = ""
     for i, q in enumerate(quotes.get("indices", [])):
         txt_cls, border_cls, color = _chg_style(q.get("change_pct"))
+        disp_sym = "SPX" if q.get("display_symbol") == "GSPC" else q.get("display_symbol")
         spark_svg = _build_sparkline_svg(
             q.get("sparkline"),
             color,
@@ -192,8 +197,8 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
         indices_html += (
             f'<div class="index-panel {border_cls}">'
             f'  <div class="index-head">'
-            f'    <span class="index-name">{_esc(q.get("name", q.get("display_symbol")))}</span>'
-            f'    <span class="mono index-sym">{_esc(q.get("display_symbol"))}</span>'
+            f'    <span class="index-name">{_esc(q.get("name", disp_sym))}</span>'
+            f'    <span class="mono index-sym">{_esc(disp_sym)}</span>'
             f'  </div>'
             f'  <div class="index-metrics">'
             f'    <span class="mono tabular index-price">{_fmt_price(q.get("price"))}</span>'
