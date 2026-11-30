@@ -49,11 +49,47 @@ jobs:
         run: |
           uv run python build_video.py --voice "${{ github.event.inputs.voice || 'zh-CN-XiaoxiaoNeural' }}" --rate "${{ github.event.inputs.rate || '+8%' }}"
 
-      - name: Upload MP4 artifact
+      - name: Publish briefing summary to job summary
+        env:
+          TZ: Asia/Shanghai
+        run: |
+          export TODAY=$(date +%Y-%m-%d)
+          echo "TODAY=${TODAY}" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          today = os.environ["TODAY"]
+          p = pathlib.Path(f"data/{today}.json")
+          if not p.exists():
+              raise SystemExit(0)
+
+          data = json.loads(p.read_text(encoding="utf-8"))
+          date_val = data.get("date", today)
+          lines = [f"## Daily X Briefing ({date_val})", ""]
+          for i, it in enumerate(data.get("items", []), 1):
+              hero = it.get("hero_card") or {}
+              m_label = hero.get("metric_label", "")
+              m_val = hero.get("metric_value", "")
+              metric = f"{m_label}: {m_val}".strip(": ")
+              title = it.get("title", "")
+              summary = it.get("summary", "")
+              source = it.get("source", "")
+              lines.append(f"{i}. **{title}** (`{metric}`) — {summary} ({source})")
+
+          summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_file:
+              with open(summary_file, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload MP4 and briefing data artifacts
         uses: actions/upload-artifact@v4
         with:
           name: daily-x-briefing-${{ github.run_number }}
-          path: output/*.mp4
+          path: |
+            output/*.mp4
+            data/${{ env.TODAY }}.json
+            data/${{ env.TODAY }}_raw_headlines.json
           retention-days: 14
 
       - name: Auto-post video to X (Twitter)
