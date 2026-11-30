@@ -33,10 +33,9 @@
     background: var(--bg);
     color: var(--text);
     font-family: "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif;
-    padding: 34px 40px 28px 40px;
+    padding: 36px 40px 28px 40px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     overflow: hidden;
   }
 
@@ -54,7 +53,8 @@
     justify-content: space-between;
     align-items: center;
     border-bottom: 2px solid var(--amber);
-    padding-bottom: 10px;
+    padding-bottom: 12px;
+    flex-shrink: 0;
   }
 
   .top-left {
@@ -73,7 +73,7 @@
   .status-dot.flat { background: var(--amber); }
 
   .top-title {
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 800;
     color: var(--amber);
     letter-spacing: 1.5px;
@@ -99,15 +99,16 @@
   .indices-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    margin-top: 18px;
+    gap: 14px;
+    margin-top: 20px;
+    flex-shrink: 0;
   }
 
   .index-panel {
     background: var(--panel);
     border: 1px solid var(--border);
     border-top-width: 2px;
-    padding: 12px 14px;
+    padding: 14px 16px;
     display: flex;
     flex-direction: column;
   }
@@ -122,13 +123,13 @@
   }
 
   .index-name {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
     color: var(--sub);
   }
 
   .index-sym {
-    font-size: 12px;
+    font-size: 13px;
     color: var(--dim);
     letter-spacing: 0.5px;
   }
@@ -137,64 +138,65 @@
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    margin: 5px 0 8px 0;
+    margin: 6px 0 10px 0;
   }
 
   .index-price {
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 800;
     color: var(--ink);
   }
 
   .index-chg {
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 800;
   }
 
   .spark-wrap {
     width: 100%;
-    height: 46px;
+    height: 54px;
     display: flex;
     align-items: center;
   }
 
   /* Headline & Signal Feed */
   .signal-panel {
-    margin-top: 16px;
+    margin-top: 18px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-left: 4px solid var(--amber);
-    padding: 15px 20px;
+    padding: 18px 22px;
+    flex-shrink: 0;
   }
 
   .headline {
-    font-size: 27px;
+    font-size: 30px;
     line-height: 1.28;
     font-weight: 800;
     color: var(--ink);
     letter-spacing: -0.3px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
 
   .bullets-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
 
   .bullet-row {
     display: flex;
     align-items: baseline;
     gap: 12px;
-    font-size: 17px;
-    line-height: 1.42;
+    font-size: 18px;
+    line-height: 1.45;
   }
 
   .bullet-tag {
     color: var(--amber);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
-    min-width: 96px;
+    min-width: 104px;
     white-space: nowrap;
   }
 
@@ -208,33 +210,38 @@
     grid-template-columns: 1fr 1fr;
     gap: 20px;
     flex: 1;
-    margin-top: 16px;
+    min-height: 0;
+    margin-top: 18px;
   }
 
   .matrix-col {
     background: var(--panel);
     border: 1px solid var(--border);
-    padding: 14px 18px;
+    padding: 18px 22px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    gap: 22px;
+    min-height: 0;
   }
 
-  .sector-block + .sector-block {
-    margin-top: 14px;
+  .sector-block {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
 
   .sector-head {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 800;
     color: var(--amber);
     letter-spacing: 1.1px;
     border-bottom: 1px solid var(--border);
-    padding-bottom: 7px;
-    margin-bottom: 3px;
+    padding-bottom: 8px;
+    margin-bottom: 4px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-shrink: 0;
   }
 
   .sector-sub {
@@ -244,13 +251,20 @@
     letter-spacing: 0.6px;
   }
 
+  .sector-rows {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
   .ticker-row {
     display: grid;
-    grid-template-columns: 74px 1fr 94px 86px 70px;
+    grid-template-columns: 78px 1fr 102px 92px 74px;
     align-items: center;
-    padding: 7px 0;
+    flex: 1;
     border-bottom: 1px solid var(--row-border);
-    font-size: 16px;
+    font-size: 18px;
   }
 
   .ticker-row:last-child {
@@ -263,12 +277,12 @@
   }
 
   .t-name {
-    font-size: 14px;
+    font-size: 15px;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding-right: 6px;
+    padding-right: 8px;
   }
 
   .t-price {
@@ -286,12 +300,12 @@
     display: flex;
     justify-content: flex-end;
     align-items: center;
-    gap: 2px;
+    gap: 2.5px;
   }
 
   .m-seg {
-    width: 6px;
-    height: 12px;
+    width: 6.5px;
+    height: 14px;
     display: inline-block;
     background: var(--meter-off);
   }
@@ -303,18 +317,14 @@
   /* Footer */
   .footer {
     border-top: 1px solid var(--border);
-    padding-top: 10px;
+    padding-top: 12px;
     margin-top: 14px;
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
     font-size: 13px;
     color: var(--dim);
-  }
-
-  .footer-right {
-    color: var(--muted);
-    letter-spacing: 0.8px;
+    flex-shrink: 0;
   }
 </style>
 </head>
@@ -345,7 +355,6 @@
 
   <div class="footer mono">
     <span>SRC: YAHOO FINANCE // 仅供参考，不构成投资建议</span>
-    <span class="footer-right" id="footer-tag">TERMINAL VIEW · 1080×1350</span>
   </div>
 </body>
 </html>
