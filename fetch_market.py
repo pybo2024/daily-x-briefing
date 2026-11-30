@@ -161,21 +161,29 @@ def _fetch_single_quote(symbol: str, name: str, *, premarket: bool = False) -> d
 
 
 def fetch_all_quotes(*, premarket: bool = False) -> dict[str, list[dict[str, Any]]]:
-    """Fetch quotes for all tracked sectors (uses index futures in pre-market)."""
+    """Fetch quotes for all tracked sectors (uses index futures & AI stocks in pre-market)."""
     result: dict[str, list[dict[str, Any]]] = {}
     for sector, items in WATCHLIST.items():
-        active_items = PREMARKET_INDICES if (premarket and sector == "indices") else items
+        if premarket and sector == "indices":
+            active_items = PREMARKET_INDICES
+            out_key = "indices"
+        elif premarket and sector == "crypto":
+            active_items = PREMARKET_AI
+            out_key = "ai"
+        else:
+            active_items = items
+            out_key = sector
         sector_quotes = []
         for sym, name in active_items:
             sector_quotes.append(_fetch_single_quote(sym, name, premarket=premarket))
-        result[sector] = sector_quotes
+        result[out_key] = sector_quotes
     return result
 
 
 def fetch_mover_news(quotes: dict[str, list[dict[str, Any]]], top_n: int = 4) -> list[dict[str, str]]:
-    """Fetch recent Yahoo news for the biggest movers in Mag 7, Semis, and Crypto."""
+    """Fetch recent Yahoo news for the biggest movers in Mag 7, Semis, AI, and Crypto."""
     candidates: list[dict[str, Any]] = []
-    for sector in ("mag7", "semis", "crypto"):
+    for sector in ("mag7", "semis", "ai", "crypto"):
         for q in quotes.get(sector, []):
             if q.get("change_pct") is not None and q["symbol"] not in ("SOXX", "BTC-USD"):
                 candidates.append(q)
@@ -207,9 +215,10 @@ def fetch_mover_news(quotes: dict[str, list[dict[str, Any]]], top_n: int = 4) ->
 def _format_quotes_for_prompt(quotes: dict[str, list[dict[str, Any]]]) -> str:
     lines: list[str] = []
     sector_names = {
-        "indices": "大盘指数",
+        "indices": "大盘指数/期货",
         "mag7": "Mag 7",
         "semis": "半导体",
+        "ai": "AI概念股",
         "crypto": "加密概念",
     }
     for key, label in sector_names.items():
@@ -243,10 +252,20 @@ def _summarize_market_with_gemini(
     ) or "暂无"
 
     session_focus = {
+        "premarket": "聚焦：三大股指期货盘前定调 + Mag 7 科技巨头盘前强弱与新闻催化 + AI 算力/应用股（NVDA/AVGO/AMD/PLTR/ORCL/ARM/SMCI/VRT）盘前异动及今日开盘看点。",
         "open": "聚焦：三大指数开盘定调 + 盘前核心催化（宏观/财报/情绪） + 半导体与加密板块开盘强弱。",
         "intraday": "聚焦：盘中走势变化 + 领涨/领跌龙头及异动原因 + 半导体与加密概念资金风向。",
         "close": "聚焦：收盘涨跌格局 + 全天核心主线复盘 + 半导体/加密板块表现及盘后看点。",
     }.get(session, "")
+
+    if session == "premarket":
+        bullet_spec = """   - 第1条 label 为 "大盘期货"
+   - 第2条 label 为 "Mag 7"
+   - 第3条 label 为 "AI 概念股" """
+    else:
+        bullet_spec = """   - 第1条 label 为 "大盘风向"
+   - 第2条 label 为 "半导体·AI"
+   - 第3条 label 为 "加密概念" """
 
     prompt = f"""你是一位风格犀利、数据驱动的美股财经 X 博主。现在是美东时间 {et_now.strftime('%Y-%m-%d %H:%M')}（{session_cn}）。
 {session_focus}
@@ -255,9 +274,7 @@ def _summarize_market_with_gemini(
 1. `card_headline`: 12~20 字中文卡片主标题（概括今日大盘与主线，不带引号；若新闻提及美国购物节 "Black Friday"，请译为"黑五购物季"或"感恩节次日"，切勿译为易被误解为暴跌的"黑色星期五"）。
 2. `sentiment`: 只能是 "偏强"、"震荡" 或 "偏弱" 之一。
 3. `card_bullets`: 长度为 3 的数组，每条为一个对象 {{"label": "4~5字标签", "text": "18~28字精炼分析"}}，分别覆盖：
-   - 第1条 label 为 "大盘风向"
-   - 第2条 label 为 "半导体·AI"
-   - 第3条 label 为 "加密概念"
+{bullet_spec}
 4. `tweet_reason`: 35~52 字中文异动归因（只讲大盘方向 + 1~2 个领涨/领跌板块或个股的**具体新闻原因**，不要只报涨跌幅数字；最多只允许带 1 个 Cashtag，如 $NVDA，其余标的直接写中文名或代码，不加 $）。
 5. `tweet_takeaway`: 15~26 字中文简短锐评（点出市场资金信号、情绪拐点或核心矛盾，有博主观点，不带 $ 符号）。
 6. `tweet_summary`: 将 `tweet_reason` 与 `tweet_takeaway` 合并成不超过 80 字的完整推文正文。

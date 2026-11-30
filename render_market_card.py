@@ -71,11 +71,18 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
             f'</div>'
         )
 
-    sector_defs = [
-        ("mag7", "Mag 7 科技巨头", "核心权重风向标", "ticker-grid"),
-        ("semis", "半导体与算力芯片", "SOXX · AI 硬件链", "ticker-grid"),
-        ("crypto", "加密概念股 & BTC", "数字资产联动", "ticker-grid cols-3"),
-    ]
+    if snapshot.get("session") == "premarket":
+        sector_defs = [
+            ("mag7", "Mag 7 科技巨头（盘前）", "核心权重风向标", "ticker-grid"),
+            ("semis", "AI 芯片与半导体（盘前）", "SOXX · 算力硬件链", "ticker-grid"),
+            ("ai", "AI 应用与基建龙头（盘前）", "PLTR · ORCL · ARM · 算力链", "ticker-grid cols-3"),
+        ]
+    else:
+        sector_defs = [
+            ("mag7", "Mag 7 科技巨头", "核心权重风向标", "ticker-grid"),
+            ("semis", "半导体与算力芯片", "SOXX · AI 硬件链", "ticker-grid"),
+            ("crypto", "加密概念股 & BTC", "数字资产联动", "ticker-grid cols-3"),
+        ]
 
     sectors_html = ""
     for key, title, sub, grid_cls in sector_defs:
