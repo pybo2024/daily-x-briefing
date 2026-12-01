@@ -1,0 +1,189 @@
+{
+  "week_label": "WEEKLY BRIEF · W48",
+  "date_range": "2026.11.28 – 12.01",
+  "title": "美股 · AI · 加密 一周复盘",
+  "subtitle": "2 分钟看懂华尔街、太空算力与加密资金主线",
+  "intro_narration": "欢迎收看本周美股、AI 与加密 2 分钟复盘。先看市场温度计：大盘震荡消化鹰派预期，英伟达领衔算力链条走强，比特币维持高位博弈。本周五大主线，直接看重点。",
+  "weekly_market_snapshot": [
+    {
+      "symbol": "SPX",
+      "name": "标普500",
+      "category": "us_stock",
+      "price": "6,042",
+      "change_pct": "+1.2%",
+      "is_up": true,
+      "sparkline": [5970, 5988, 5962, 6010, 6028, 6042]
+    },
+    {
+      "symbol": "NDX",
+      "name": "纳指100",
+      "category": "us_stock",
+      "price": "21,180",
+      "change_pct": "+1.9%",
+      "is_up": true,
+      "sparkline": [20780, 20890, 20810, 21020, 21110, 21180]
+    },
+    {
+      "symbol": "NVDA",
+      "name": "英伟达",
+      "category": "ai",
+      "price": "148.60",
+      "change_pct": "+5.4%",
+      "is_up": true,
+      "sparkline": [141.0, 142.3, 140.8, 144.9, 146.5, 148.6]
+    },
+    {
+      "symbol": "BTC",
+      "name": "比特币",
+      "category": "crypto",
+      "price": "96,800",
+      "change_pct": "+3.8%",
+      "is_up": true,
+      "sparkline": [93200, 94100, 92800, 95400, 96100, 96800]
+    },
+    {
+      "symbol": "ETH",
+      "name": "以太坊",
+      "category": "crypto",
+      "price": "3,640",
+      "change_pct": "+4.5%",
+      "is_up": true,
+      "sparkline": [3480, 3510, 3495, 3580, 3610, 3640]
+    },
+    {
+      "symbol": "GOLD",
+      "name": "现货黄金",
+      "category": "macro",
+      "price": "2,675",
+      "change_pct": "-0.6%",
+      "is_up": false,
+      "sparkline": [2692, 2688, 2680, 2671, 2678, 2675]
+    }
+  ],
+  "items": [
+    {
+      "category": "us_stock",
+      "tag": "美股节奏 · 机构风向",
+      "title": "大摩喊出标普 8700 点，资金转向“新周期”",
+      "subtitle": "中期选举 19 次全收涨规律显现，买入清单锁定定制芯片、存储与 AI 电力",
+      "metric_value": "8,700",
+      "metric_label": "大摩标普目标",
+      "metric_is_up": true,
+      "highlights": ["8700 点", "19 次全部收涨", "定制芯片", "AI 电力"],
+      "source": "整理自：本周美股发推精选 · Morgan Stanley",
+      "narration": "第一条看美股大势。1950 年以来 19 次中期选举后一年，标普 500 全部收涨、均涨超 15%。摩根士丹利 Mike Wilson 顺势喊出 8700 点目标，新周期清单不再独押英伟达，资金正转向博通、台积电、存储和 AI 电力基建。",
+      "shots": [
+        {
+          "query": "New York Stock Exchange Wall Street facade",
+          "layout": "auto",
+          "caption_badge": "华尔街 · 新周期轮动"
+        }
+      ]
+    },
+    {
+      "category": "us_stock",
+      "tag": "半导体 · 存储超级周期",
+      "title": "美光锁死 320 亿产能，海力士赴美建厂",
+      "subtitle": "2027 年高端内存 75% 产能已签光，晶圆厂建设周期两三年难解中短期紧缺",
+      "metric_value": "$32B",
+      "metric_label": "美光锁死产能",
+      "metric_is_up": true,
+      "highlights": ["75% 产能", "320 亿美元", "俄亥俄州"],
+      "source": "整理自：本周美股发推精选 · Micron / SK Hynix",
+      "narration": "第二条看存储芯片。美光 CTO 亮出底牌，2027 年 75% 产能已锁死 320 亿美元；SK 海力士紧跟着计划年底前在美俄亥俄州动工建 DRAM 前道厂。晶圆厂量产动辄两三年，高端内存偏紧格局中短期依然难破。",
+      "shots": [
+        {
+          "query": "silicon wafer semiconductor cleanroom factory",
+          "layout": "auto",
+          "caption_badge": "存储周期 · 产能紧缺"
+        }
+      ]
+    },
+    {
+      "category": "ai",
+      "tag": "AI 算力 · 太空基建",
+      "title": "英伟达联手 SpaceX，Vera Rubin 上太空",
+      "subtitle": "抗辐射平台塞进 72 颗 Rubin 与 36 颗 Vera，绕开地面电网死穴",
+      "metric_value": "72×",
+      "metric_label": "Rubin 卫星集群",
+      "metric_is_up": true,
+      "highlights": ["SpaceX", "Vera Rubin", "地面电网", "CUDA"],
+      "source": "整理自：GTC 华盛顿 · 本周美股发推精选",
+      "narration": "第三条是本周最炸裂的 AI 基建消息。GTC 华盛顿官宣，英伟达联手 SpaceX 把 Vera Rubin NVL72 送上太空，搭载首代 Starmind AI 卫星。既绕开地面电网审批死穴，又把 CUDA 铺出大气层，算力竞赛彻底卷向轨道。",
+      "shots": [
+        {
+          "query": "SpaceX Falcon 9 rocket launch",
+          "layout": "auto",
+          "caption_badge": "SpaceX × NVIDIA"
+        },
+        {
+          "local_image": "../assets/2026-12-01/01_nvda_spacex_starmind_img.png",
+          "layout": "auto",
+          "caption_badge": "GTC 华盛顿官宣原图"
+        }
+      ]
+    },
+    {
+      "category": "ai",
+      "tag": "AI 博弈 · 华盛顿大考",
+      "title": "听证前夜黄仁勋先自查，AI 巨头暗战升级",
+      "subtitle": "英伟达祭出硬核合规新规；彭博热议黄仁勋与 Dario 路线分歧",
+      "metric_value": "3 天",
+      "metric_label": "华盛顿关键日程",
+      "metric_is_up": true,
+      "highlights": ["黄仁勋", "先自查", "Dario", "合规新规"],
+      "source": "整理自：Bloomberg · 本周美股发推精选",
+      "narration": "第四条聚焦 AI 权力博弈。华盛顿听证会前夜，英伟达主动祭出先自查硬核合规新规稳住阵脚；另一边，彭博热议黄仁勋复职让 Anthropic 的 Dario 陷入被动。下周华盛顿关键三天，将直接定调芯片监管预期。",
+      "shots": [
+        {
+          "query": "Jensen Huang NVIDIA",
+          "layout": "auto",
+          "caption_badge": "黄仁勋 · 华盛顿大考"
+        },
+        {
+          "local_image": "../assets/2026-12-01/06_bloomberg_jensen_dario.png",
+          "layout": "auto",
+          "caption_badge": "彭博原帖焦点"
+        }
+      ]
+    },
+    {
+      "category": "crypto",
+      "tag": "加密货币 · 资金风向",
+      "title": "比特币高位蓄势，机构 ETF 净流入托底",
+      "subtitle": "与美股成长股相关性维持高位，链上筹码向长期持有者集中",
+      "metric_value": "+3.8%",
+      "metric_label": "BTC 本周表现",
+      "metric_is_up": true,
+      "highlights": ["比特币", "ETF 净流入", "流动性预期"],
+      "source": "信源：公开加密行情与链上数据",
+      "narration": "最后看加密货币。本周比特币跟随美股科技股情绪稳步回暖，现货 ETF 资金净流入继续托底，以太坊同步补涨。随着美国中型银行风险暴露，市场押注美联储难以持续放鹰，加密资产仍是最敏锐的流动性晴雨表。",
+      "shots": [
+        {
+          "query": "Bitcoin cryptocurrency gold coin",
+          "layout": "auto",
+          "caption_badge": "Crypto · 流动性晴雨表"
+        }
+      ]
+    }
+  ],
+  "next_week_watchlist": [
+    {
+      "day": "下周初",
+      "title": "黄仁勋华盛顿听证会与英伟达合规表态",
+      "category": "ai"
+    },
+    {
+      "day": "周中",
+      "title": "美国核心宏观通胀与就业数据发布",
+      "category": "us_stock"
+    },
+    {
+      "day": "全周盯盘",
+      "title": "BTC 现货 ETF 资金流 & AI 电力/存储轮动",
+      "category": "crypto"
+    }
+  ],
+  "outro_narration": "下周重点盯紧黄仁勋华盛顿听证会、美国宏观数据，以及比特币 ETF 与 AI 电力板块的资金轮动。感谢收看，点赞关注，我们下周见。",
+  "outro_cta": "关注我 · 每周 2 分钟看懂美股、AI 与加密"
+}

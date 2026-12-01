@@ -1,0 +1,240 @@
+"""Smart media fetcher & adaptive layout selector for weekly dynamic videos.
+
+Priority order for each shot:
+1. Local curated image (e.g. from Google Drive '美股发推/' weekly archive).
+2. High-res real photo fetched by entity/keyword query (Wikimedia Commons -> Openverse).
+3. Graceful fallback (returns None so Remotion renders a sleek dark financial backdrop).
+
+Adaptive layout rule:
+- High-res photo (width >= 900, height >= 700, 0.55 <= aspect <= 1.85) -> "cinematic" (Style 1)
+- Smaller image, screenshot, or wide chart -> "split" (Style 4, rounded top media frame)
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from PIL import Image
+
+LayoutMode = Literal["cinematic", "split"]
+
+USER_AGENT = "DailyXBriefingWeeklyBot/1.0 (https://github.com/pybo2024/daily-x-briefing)"
+
+MIN_CINEMATIC_WIDTH = 900
+MIN_CINEMATIC_HEIGHT = 700
+MIN_CINEMATIC_ASPECT = 0.55
+MAX_CINEMATIC_ASPECT = 1.85
+
+
+@dataclass
+class ResolvedMedia:
+    filename: str | None  # Relative to remotion/public/assets/
+    width: int
+    height: int
+    layout: LayoutMode
+    source_note: str
+
+
+def inspect_image_size(path: Path) -> tuple[int, int]:
+    """Return (width, height) of a local image using Pillow."""
+    with Image.open(path) as img:
+        return img.size
+
+
+def decide_layout(
+    width: int,
+    height: int,
+    *,
+    preferred: str = "auto",
+    is_chart: bool = False,
+) -> LayoutMode:
+    """Choose Style 1 ('cinematic') for crisp high-res photos, Style 4 ('split') otherwise."""
+    pref = (preferred or "auto").strip().lower()
+    if pref in ("cinematic", "split"):
+        return pref  # type: ignore[return-value]
+    if is_chart or width <= 0 or height <= 0:
+        return "split"
+
+    aspect = width / height
+    if (
+        width >= MIN_CINEMATIC_WIDTH
+        and height >= MIN_CINEMATIC_HEIGHT
+        and MIN_CINEMATIC_ASPECT <= aspect <= MAX_CINEMATIC_ASPECT
+    ):
+        return "cinematic"
+    return "split"
+
+
+def _http_get_json(url: str, timeout: int = 15) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _download_image(url: str, dest: Path, timeout: int = 20) -> bool:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if "svg" in ctype or "html" in ctype:
+                return False
+            data = resp.read()
+        if len(data) < 8_000:
+            return False
+        dest.write_bytes(data)
+        # Validate image integrity with Pillow
+        with Image.open(dest) as img:
+            img.verify()
+        return True
+    except Exception:
+        dest.unlink(missing_ok=True)
+        return False
+
+
+def _search_wikimedia(query: str) -> list[tuple[str, int, int]]:
+    """Search Wikimedia Commons for high-res raster images (portraits, companies, events)."""
+    params = urllib.parse.urlencode(
+        {
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": f"{query} filetype:bitmap",
+            "gsrnamespace": "6",
+            "gsrlimit": "8",
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime",
+            "iiurlwidth": "1400",
+        }
+    )
+    url = f"https://commons.wikimedia.org/w/api.php?{params}"
+    try:
+        data = _http_get_json(url)
+    except Exception:
+        return []
+
+    pages = (data.get("query") or {}).get("pages") or {}
+    candidates: list[tuple[str, int, int]] = []
+    for page in pages.values():
+        infos = page.get("imageinfo") or []
+        if not infos:
+            continue
+        info = infos[0]
+        mime = (info.get("mime") or "").lower()
+        if mime not in ("image/jpeg", "image/png", "image/webp"):
+            continue
+        w = int(info.get("thumbwidth") or info.get("width") or 0)
+        h = int(info.get("thumbheight") or info.get("height") or 0)
+        img_url = info.get("thumburl") or info.get("url")
+        if not img_url or w < 640 or h < 480:
+            continue
+        aspect = w / max(h, 1)
+        if aspect < 0.45 or aspect > 2.4:
+            continue
+        candidates.append((img_url, w, h))
+
+    # Prefer closer-to-portrait/square high-res photos
+    candidates.sort(key=lambda c: (c[1] >= MIN_CINEMATIC_WIDTH and c[2] >= MIN_CINEMATIC_HEIGHT, c[1] * c[2]), reverse=True)
+    return candidates
+
+
+def _search_openverse(query: str) -> list[tuple[str, int, int]]:
+    """Fallback search via Openverse public API for CC-licensed high-res photos."""
+    params = urllib.parse.urlencode(
+        {
+            "q": query,
+            "page_size": "8",
+            "mature": "false",
+        }
+    )
+    url = f"https://api.openverse.org/v1/images/?{params}"
+    try:
+        data = _http_get_json(url)
+    except Exception:
+        return []
+
+    candidates: list[tuple[str, int, int]] = []
+    for item in data.get("results") or []:
+        img_url = item.get("url")
+        w = int(item.get("width") or 0)
+        h = int(item.get("height") or 0)
+        if not img_url or w < 640 or h < 480:
+            continue
+        aspect = w / max(h, 1)
+        if aspect < 0.45 or aspect > 2.4:
+            continue
+        candidates.append((img_url, w, h))
+
+    candidates.sort(key=lambda c: (c[1] >= MIN_CINEMATIC_WIDTH and c[2] >= MIN_CINEMATIC_HEIGHT, c[1] * c[2]), reverse=True)
+    return candidates
+
+
+def resolve_shot_media(
+    *,
+    local_image: str | None,
+    query: str | None,
+    preferred_layout: str,
+    is_chart: bool,
+    base_dir: Path,
+    assets_out_dir: Path,
+    shot_id: str,
+) -> ResolvedMedia:
+    """Resolve a shot's image into assets_out_dir and determine cinematic vs split layout."""
+    assets_out_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Local curated image (e.g. Drive archive)
+    if local_image:
+        src = Path(local_image)
+        if not src.is_absolute():
+            src = (base_dir / local_image).resolve()
+        if src.exists() and src.is_file():
+            ext = src.suffix.lower() or ".png"
+            dest_name = f"{shot_id}{ext}"
+            dest = assets_out_dir / dest_name
+            shutil.copy2(src, dest)
+            w, h = inspect_image_size(dest)
+            layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
+            print(f"[MEDIA] {shot_id}: local '{src.name}' ({w}x{h}) -> {layout}")
+            return ResolvedMedia(
+                filename=dest_name,
+                width=w,
+                height=h,
+                layout=layout,
+                source_note=f"local:{src.name}",
+            )
+
+    # 2. Online high-res photo lookup (Wikimedia Commons -> Openverse)
+    if query:
+        slug = hashlib.md5(query.encode("utf-8")).hexdigest()[:8]
+        dest_name = f"{shot_id}_{slug}.jpg"
+        dest = assets_out_dir / dest_name
+        for provider_name, searcher in (("wikimedia", _search_wikimedia), ("openverse", _search_openverse)):
+            candidates = searcher(query)
+            for img_url, _, _ in candidates[:4]:
+                if _download_image(img_url, dest):
+                    w, h = inspect_image_size(dest)
+                    layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
+                    print(f"[MEDIA] {shot_id}: {provider_name} '{query}' ({w}x{h}) -> {layout}")
+                    return ResolvedMedia(
+                        filename=dest_name,
+                        width=w,
+                        height=h,
+                        layout=layout,
+                        source_note=f"{provider_name}:{query}",
+                    )
+
+    # 3. Graceful fallback (no external image available)
+    print(f"[MEDIA] {shot_id}: no image found for query={query!r}, falling back to dark backdrop")
+    return ResolvedMedia(
+        filename=None,
+        width=0,
+        height=0,
+        layout="cinematic",
+        source_note="fallback:backdrop",
+    )
