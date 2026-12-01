@@ -9,6 +9,11 @@ output/*.mp4
 output/*.png
 data/*_market.json
 
+# Weekly Remotion build artifacts
+weekly/.work/
+weekly/remotion/node_modules/
+weekly/remotion/public/
+
 # OS files
 .DS_Store
 Thumbs.db

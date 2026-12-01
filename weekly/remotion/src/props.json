@@ -1,0 +1,24 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1350,
+  "totalDurationInFrames": 300,
+  "weekLabel": "WEEKLY BRIEF",
+  "dateRange": "2026.11.28 - 12.01",
+  "title": "美股 · AI · 加密 一周复盘",
+  "subtitle": "2 分钟看懂本周核心主线",
+  "intro": {
+    "audio": "audio/intro.mp3",
+    "durationInFrames": 150,
+    "marketSnapshot": [],
+    "cues": []
+  },
+  "items": [],
+  "outro": {
+    "audio": "audio/outro.mp3",
+    "durationInFrames": 150,
+    "watchlist": [],
+    "cta": "关注我 · 每周 2 分钟看懂美股、AI 与加密",
+    "cues": []
+  }
+}

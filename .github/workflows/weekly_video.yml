@@ -1,0 +1,90 @@
+name: Weekly Dynamic X Briefing Video (2-Min)
+
+on:
+  workflow_dispatch:
+    inputs:
+      script_path:
+        description: "Path to weekly script JSON"
+        required: false
+        default: "weekly/data/2026-12-01_weekly.json"
+      refresh_market:
+        description: "Refresh live weekly market snapshot via yfinance"
+        type: boolean
+        required: false
+        default: true
+      voice:
+        description: "edge-tts fallback voice"
+        required: false
+        default: "zh-CN-XiaoxiaoNeural"
+      rate:
+        description: "Speech rate"
+        required: false
+        default: "+8%"
+      post_to_x:
+        description: "Auto-post rendered MP4 to X (leave false to preview artifact first)"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  build-weekly-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Chinese fonts & Chromium deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install uv & Python dependencies
+        uses: astral-sh/setup-uv@v5
+      - run: uv sync
+
+      - name: Install Remotion dependencies
+        working-directory: weekly/remotion
+        run: npm install
+
+      - name: Prepare TTS, adaptive media (Style 1 + Style 4), and render 4:5 MP4
+        env:
+          TZ: Asia/Shanghai
+          FISH_AUDIO_API_KEY: ${{ secrets.FISH_AUDIO_API_KEY }}
+          FISH_AUDIO_REFERENCE_ID: ${{ secrets.FISH_AUDIO_REFERENCE_ID }}
+          FISH_AUDIO_MODEL: ${{ secrets.FISH_AUDIO_MODEL }}
+        run: |
+          REFRESH_FLAG=""
+          if [ "${{ inputs.refresh_market }}" = "true" ]; then
+            REFRESH_FLAG="--refresh-market"
+          fi
+          uv run python weekly/prepare_weekly_video.py \
+            --input "${{ inputs.script_path || 'weekly/data/2026-12-01_weekly.json' }}" \
+            --voice "${{ inputs.voice || 'zh-CN-XiaoxiaoNeural' }}" \
+            --rate "${{ inputs.rate || '+8%' }}" \
+            $REFRESH_FLAG
+
+      - name: Upload 2-min weekly MP4 artifact for preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-dynamic-briefing-${{ github.run_number }}
+          path: |
+            output/*weekly*.mp4
+            weekly/remotion/src/props.json
+          retention-days: 14
+
+      - name: Auto-post video to X (optional)
+        if: inputs.post_to_x == true
+        env:
+          TZ: Asia/Shanghai
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+        run: |
+          MP4_FILE=$(ls -t output/*weekly*.mp4 | head -n 1)
+          uv run python post_to_x.py --video "$MP4_FILE" --briefing "${{ inputs.script_path || 'weekly/data/2026-12-01_weekly.json' }}" --skip-if-unconfigured
