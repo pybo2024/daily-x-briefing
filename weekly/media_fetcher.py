@@ -198,6 +198,40 @@ def _search_openverse(query: str) -> list[tuple[str, int, int]]:
     return candidates
 
 
+def _fetch_wikipedia_pageimage(entity: str) -> str | None:
+    """Fetch the primary real photo from a Wikipedia article (avoids homonym mismatches like Micron -> nebula)."""
+    params = urllib.parse.urlencode(
+        {
+            "action": "query",
+            "format": "json",
+            "titles": entity.strip(),
+            "redirects": "1",
+            "prop": "pageimages",
+            "piprop": "thumbnail|original",
+            "pithumbsize": "1280",
+        }
+    )
+    url = f"https://en.wikipedia.org/w/api.php?{params}"
+    try:
+        data = _http_get_json(url)
+    except Exception:
+        return None
+
+    pages = (data.get("query") or {}).get("pages") or {}
+    for page in pages.values():
+        if "missing" in page:
+            continue
+        orig = (page.get("original") or {}).get("source") or ""
+        thumb = (page.get("thumbnail") or {}).get("source") or ""
+        # Skip vector SVG logos rendered as flat PNGs when we want real company/person photos
+        if orig.lower().endswith(".svg") or ".svg/" in thumb.lower():
+            continue
+        candidate = thumb or orig
+        if candidate:
+            return candidate
+    return None
+
+
 def resolve_shot_media(
     *,
     local_image: str | None,
@@ -251,7 +285,26 @@ def resolve_shot_media(
                 source_note="official:url",
             )
 
-    # 3. Online high-res photo lookup (company official queries first -> Wikimedia -> Openverse)
+    # 3. Wikipedia entity pageimage (exact company/person disambiguation)
+    if company and company.strip():
+        wiki_img = _fetch_wikipedia_pageimage(company.strip())
+        if wiki_img:
+            slug = hashlib.md5(wiki_img.encode("utf-8")).hexdigest()[:8]
+            dest_name = f"{shot_id}_wiki_{slug}.jpg"
+            dest = assets_out_dir / dest_name
+            if _download_image(wiki_img, dest):
+                w, h = inspect_image_size(dest)
+                layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
+                print(f"[MEDIA] {shot_id}: wikipedia '{company.strip()}' ({w}x{h}) -> {layout}")
+                return ResolvedMedia(
+                    filename=dest_name,
+                    width=w,
+                    height=h,
+                    layout=layout,
+                    source_note=f"wikipedia:{company.strip()}",
+                )
+
+    # 4. Online high-res photo lookup (company official queries first -> Wikimedia -> Openverse)
     queries_to_try: list[str] = []
     if company and company.strip():
         comp = company.strip()
@@ -288,7 +341,7 @@ def resolve_shot_media(
                         source_note=f"{provider_name}:{q}",
                     )
 
-    # 4. Graceful fallback (no external image available)
+    # 5. Graceful fallback (no external image available)
     print(f"[MEDIA] {shot_id}: no image found for query={query!r}, falling back to dark backdrop")
     return ResolvedMedia(
         filename=None,
