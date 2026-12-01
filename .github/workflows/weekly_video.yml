@@ -1,12 +1,15 @@
 name: Weekly Dynamic X Briefing Video (2-Min)
 
 on:
+  schedule:
+    # Every Saturday 12:00 Beijing Time (UTC+8) = Saturday 04:00 UTC
+    - cron: "0 4 * * 6"
   workflow_dispatch:
     inputs:
       script_path:
-        description: "Path to weekly script JSON"
+        description: "Optional path to a curated weekly script JSON (leave empty to auto-generate this week's script)"
         required: false
-        default: "weekly/data/2026-12-01_weekly.json"
+        default: ""
       refresh_market:
         description: "Refresh live weekly market snapshot via yfinance"
         type: boolean
@@ -21,7 +24,7 @@ on:
         required: false
         default: "+8%"
       post_to_x:
-        description: "Auto-post rendered MP4 to X (leave false to preview artifact first)"
+        description: "Auto-post rendered MP4 to X (always true on Saturday schedule)"
         type: boolean
         required: false
         default: false
@@ -51,6 +54,20 @@ jobs:
         working-directory: weekly/remotion
         run: npm install
 
+      - name: Resolve or auto-generate this week's 2-min script
+        env:
+          TZ: Asia/Shanghai
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          SCRIPT_PATH="${{ inputs.script_path }}"
+          if [ -z "$SCRIPT_PATH" ]; then
+            TODAY=$(date +%Y-%m-%d)
+            SCRIPT_PATH="weekly/data/${TODAY}_weekly.json"
+            uv run python weekly/generate_weekly_script.py --out "$SCRIPT_PATH"
+          fi
+          echo "WEEKLY_SCRIPT_PATH=${SCRIPT_PATH}" >> "$GITHUB_ENV"
+          echo "Resolved weekly script: ${SCRIPT_PATH}"
+
       - name: Prepare TTS, adaptive media (Style 1 + Style 4), and render 4:5 MP4
         env:
           TZ: Asia/Shanghai
@@ -59,11 +76,11 @@ jobs:
           FISH_AUDIO_MODEL: ${{ secrets.FISH_AUDIO_MODEL }}
         run: |
           REFRESH_FLAG=""
-          if [ "${{ inputs.refresh_market }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.refresh_market }}" = "true" ]; then
             REFRESH_FLAG="--refresh-market"
           fi
           uv run python weekly/prepare_weekly_video.py \
-            --input "${{ inputs.script_path || 'weekly/data/2026-12-01_weekly.json' }}" \
+            --input "${WEEKLY_SCRIPT_PATH}" \
             --voice "${{ inputs.voice || 'zh-CN-XiaoxiaoNeural' }}" \
             --rate "${{ inputs.rate || '+8%' }}" \
             $REFRESH_FLAG
@@ -75,10 +92,11 @@ jobs:
           path: |
             output/*weekly*.mp4
             weekly/remotion/src/props.json
+            ${{ env.WEEKLY_SCRIPT_PATH }}
           retention-days: 14
 
-      - name: Auto-post video to X (optional)
-        if: inputs.post_to_x == true
+      - name: Auto-post video to X (Saturday schedule or manual opt-in)
+        if: github.event_name == 'schedule' || inputs.post_to_x == true
         env:
           TZ: Asia/Shanghai
           X_API_KEY: ${{ secrets.X_API_KEY }}
@@ -87,4 +105,4 @@ jobs:
           X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
         run: |
           MP4_FILE=$(ls -t output/*weekly*.mp4 | head -n 1)
-          uv run python post_to_x.py --video "$MP4_FILE" --briefing "${{ inputs.script_path || 'weekly/data/2026-12-01_weekly.json' }}" --skip-if-unconfigured
+          uv run python post_to_x.py --video "$MP4_FILE" --briefing "${WEEKLY_SCRIPT_PATH}" --skip-if-unconfigured

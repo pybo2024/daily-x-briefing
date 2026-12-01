@@ -78,8 +78,8 @@ def format_briefing_tweet(
     briefing_data: dict[str, Any], max_weighted_len: int = X_MAX_WEIGHTED_CHARS
 ) -> str:
     """Format a concise, X-limit-safe Chinese post from the daily briefing JSON."""
-    date_str = str(briefing_data.get("date", "")).strip()
-    edition = str(briefing_data.get("edition", "AI 科技 · 美股财经早报")).strip()
+    date_str = str(briefing_data.get("date") or briefing_data.get("date_range") or "").strip()
+    edition = str(briefing_data.get("edition") or briefing_data.get("title") or "AI 科技 · 美股财经早报").strip()
     items = briefing_data.get("items", [])[:5]
 
     header = f"📊 {edition} ({date_str})" if date_str else f"📊 {edition}"
