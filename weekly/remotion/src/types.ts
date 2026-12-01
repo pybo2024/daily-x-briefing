@@ -22,6 +22,7 @@ export interface ResolvedShot {
   width: number;
   height: number;
   layout: LayoutMode;
+  object_position?: string;
   caption_badge?: string;
   source_note?: string;
 }

@@ -93,7 +93,8 @@
       "narration": "第二条看存储芯片。美光 CTO 亮出底牌，2027 年 75% 产能已锁死 320 亿美元；SK 海力士紧跟着计划年底前在美俄亥俄州动工建 DRAM 前道厂。晶圆厂量产动辄两三年，高端内存偏紧格局中短期依然难破。",
       "shots": [
         {
-          "query": "silicon wafer semiconductor cleanroom factory",
+          "company": "Micron",
+          "query": "Micron Technology headquarters",
           "layout": "auto",
           "caption_badge": "存储周期 · 产能紧缺"
         }
@@ -112,7 +113,10 @@
       "narration": "第三条是本周最炸裂的 AI 基建消息。GTC 华盛顿官宣，英伟达联手 SpaceX 把 Vera Rubin NVL72 送上太空，搭载首代 Starmind AI 卫星。既绕开地面电网审批死穴，又把 CUDA 铺出大气层，算力竞赛彻底卷向轨道。",
       "shots": [
         {
-          "query": "SpaceX Falcon 9 rocket launch",
+          "company": "SpaceX",
+          "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/Falcon_Heavy_Side_Boosters_landing_on_LZ1_and_LZ2_-_2018_%2825254688767%29.jpg/1280px-Falcon_Heavy_Side_Boosters_landing_on_LZ1_and_LZ2_-_2018_%2825254688767%29.jpg",
+          "object_position": "center 20%",
+          "query": "SpaceX Falcon Heavy landing official",
           "layout": "auto",
           "caption_badge": "SpaceX × NVIDIA"
         },
@@ -131,12 +135,14 @@
       "metric_value": "3 天",
       "metric_label": "华盛顿关键日程",
       "metric_is_up": true,
-      "highlights": ["黄仁勋", "先自查", "Dario", "合规新规"],
+      "highlights": ["黄仁勋", "先自查", "Dario", "Anthropic", "合规新规"],
       "source": "整理自：Bloomberg · 本周美股发推精选",
       "narration": "第四条聚焦 AI 权力博弈。华盛顿听证会前夜，英伟达主动祭出先自查硬核合规新规稳住阵脚；另一边，彭博热议黄仁勋复职让 Anthropic 的 Dario 陷入被动。下周华盛顿关键三天，将直接定调芯片监管预期。",
       "shots": [
         {
+          "company": "NVIDIA",
           "query": "Jensen Huang NVIDIA",
+          "object_position": "center 18%",
           "layout": "auto",
           "caption_badge": "黄仁勋 · 华盛顿大考"
         },

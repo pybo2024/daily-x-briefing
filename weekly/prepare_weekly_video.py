@@ -144,6 +144,8 @@ def build_props(
         for s_idx, shot in enumerate(raw_shots):
             media = resolve_shot_media(
                 local_image=shot.get("local_image"),
+                image_url=shot.get("image_url"),
+                company=shot.get("company"),
                 query=shot.get("query"),
                 preferred_layout=shot.get("layout", "auto"),
                 is_chart=bool(shot.get("is_chart", False)),
@@ -157,6 +159,7 @@ def build_props(
                     "width": media.width,
                     "height": media.height,
                     "layout": media.layout,
+                    "object_position": shot.get("object_position", "center 25%"),
                     "caption_badge": shot.get("caption_badge", ""),
                     "source_note": media.source_note,
                 }

@@ -18,6 +18,24 @@ export const WeeklyBriefing: React.FC<WeeklyBriefingProps> = (props) => {
 
   const outroStart = cursor;
 
+  // Pick up to 3 representative photos across categories (US stock, AI, Crypto) for the outro visual gallery
+  const outroGallery: { image: string; label: string; category: typeof props.items[number]["category"]; objectPosition?: string }[] = [];
+  const seenCats = new Set<string>();
+  for (const it of props.items) {
+    const firstShotWithImg = (it.shots || []).find((s) => Boolean(s.image));
+    if (!firstShotWithImg || !firstShotWithImg.image) continue;
+    if (!seenCats.has(it.category)) {
+      seenCats.add(it.category);
+      outroGallery.push({
+        image: firstShotWithImg.image,
+        label: firstShotWithImg.caption_badge || it.title,
+        category: it.category,
+        objectPosition: firstShotWithImg.object_position,
+      });
+    }
+    if (outroGallery.length >= 3) break;
+  }
+
   return (
     <AbsoluteFill style={{ backgroundColor: "#05070d" }}>
       {/* Subtle ducked ambient BGM spanning the full video */}
@@ -52,6 +70,7 @@ export const WeeklyBriefing: React.FC<WeeklyBriefingProps> = (props) => {
           watchlist={props.outro.watchlist}
           cta={props.outro.cta}
           cues={props.outro.cues}
+          gallery={outroGallery}
         />
       </Sequence>
     </AbsoluteFill>

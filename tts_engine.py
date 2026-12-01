@@ -68,18 +68,39 @@ def trim_trailing_silence(audio_path: Path, pad_sec: float = 0.25) -> float:
 
 
 def split_caption_chunks(text: str, max_chars: int = 18) -> list[str]:
-    """Split Chinese narration into readable short caption lines."""
+    """Split Chinese/English narration into readable short caption lines without breaking English words or numbers."""
     raw_parts = re.split(r"[，。！？；：、\n]+", text.strip())
+    token_pattern = re.compile(r"[A-Za-z0-9$%.\-+]+|\s+|.")
+
+    def _visual_width(s: str) -> float:
+        return sum(0.58 if ord(ch) < 128 else 1.0 for ch in s)
+
     chunks: list[str] = []
     for part in raw_parts:
         part = part.strip()
         if not part:
             continue
-        while len(part) > max_chars:
-            chunks.append(part[:max_chars])
-            part = part[max_chars:]
-        if part:
+        if _visual_width(part) <= max_chars:
             chunks.append(part)
+            continue
+
+        tokens = token_pattern.findall(part)
+        current = ""
+        current_w = 0.0
+        for tok in tokens:
+            tok_w = _visual_width(tok)
+            if current and current_w + tok_w > max_chars:
+                cleaned = current.strip()
+                if cleaned:
+                    chunks.append(cleaned)
+                current = tok.lstrip()
+                current_w = _visual_width(current)
+            else:
+                current += tok
+                current_w += tok_w
+        cleaned = current.strip()
+        if cleaned:
+            chunks.append(cleaned)
     return chunks or [text.strip()]
 
 

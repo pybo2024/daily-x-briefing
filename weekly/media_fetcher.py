@@ -98,8 +98,8 @@ def _download_image(url: str, dest: Path, timeout: int = 20) -> bool:
         return False
 
 
-def _search_wikimedia(query: str) -> list[tuple[str, int, int]]:
-    """Search Wikimedia Commons for high-res raster images (portraits, companies, events)."""
+def _search_wikimedia(query: str, company: str | None = None) -> list[tuple[str, int, int]]:
+    """Search Wikimedia Commons for high-res raster images, prioritizing official company photos."""
     params = urllib.parse.urlencode(
         {
             "action": "query",
@@ -107,9 +107,9 @@ def _search_wikimedia(query: str) -> list[tuple[str, int, int]]:
             "generator": "search",
             "gsrsearch": f"{query} filetype:bitmap",
             "gsrnamespace": "6",
-            "gsrlimit": "8",
+            "gsrlimit": "12",
             "prop": "imageinfo",
-            "iiprop": "url|size|mime",
+            "iiprop": "url|size|mime|extmetadata",
             "iiurlwidth": "1400",
         }
     )
@@ -120,7 +120,9 @@ def _search_wikimedia(query: str) -> list[tuple[str, int, int]]:
         return []
 
     pages = (data.get("query") or {}).get("pages") or {}
-    candidates: list[tuple[str, int, int]] = []
+    scored: list[tuple[int, int, str, int, int]] = []
+    company_lc = (company or "").strip().lower()
+
     for page in pages.values():
         infos = page.get("imageinfo") or []
         if not infos:
@@ -137,11 +139,32 @@ def _search_wikimedia(query: str) -> list[tuple[str, int, int]]:
         aspect = w / max(h, 1)
         if aspect < 0.45 or aspect > 2.4:
             continue
-        candidates.append((img_url, w, h))
 
-    # Prefer closer-to-portrait/square high-res photos
-    candidates.sort(key=lambda c: (c[1] >= MIN_CINEMATIC_WIDTH and c[2] >= MIN_CINEMATIC_HEIGHT, c[1] * c[2]), reverse=True)
-    return candidates
+        title_lc = (page.get("title") or "").lower()
+        meta = info.get("extmetadata") or {}
+        artist_lc = ((meta.get("Artist") or {}).get("value") or "").lower()
+        desc_lc = ((meta.get("ImageDescription") or {}).get("value") or "").lower()
+        combined = f"{title_lc} {artist_lc} {desc_lc}"
+
+        score = 0
+        if w >= MIN_CINEMATIC_WIDTH and h >= MIN_CINEMATIC_HEIGHT:
+            score += 40
+        if company_lc and company_lc in title_lc:
+            score += 50
+        if company_lc and company_lc in artist_lc:
+            score += 40
+        if "official" in combined:
+            score += 35
+        if "headquarters" in title_lc or "logo" in title_lc:
+            score += 20
+        # Penalize noisy diagrams/maps/scans
+        if any(bad in title_lc for bad in ("map", "diagram", "stamp", "patent", "chart")):
+            score -= 30
+
+        scored.append((score, w * h, img_url, w, h))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [(img_url, w, h) for _, _, img_url, w, h in scored]
 
 
 def _search_openverse(query: str) -> list[tuple[str, int, int]]:
@@ -178,6 +201,8 @@ def _search_openverse(query: str) -> list[tuple[str, int, int]]:
 def resolve_shot_media(
     *,
     local_image: str | None,
+    image_url: str | None = None,
+    company: str | None = None,
     query: str | None,
     preferred_layout: str,
     is_chart: bool,
@@ -209,35 +234,61 @@ def resolve_shot_media(
                 source_note=f"local:{src.name}",
             )
 
-    # 2. Online high-res photo lookup (Wikimedia Commons -> Openverse)
-    if query:
-        queries_to_try = [query.strip()]
+    # 2. Direct curated official image URL (highest priority for brand accuracy)
+    if image_url:
+        slug = hashlib.md5(image_url.encode("utf-8")).hexdigest()[:8]
+        dest_name = f"{shot_id}_official_{slug}.jpg"
+        dest = assets_out_dir / dest_name
+        if _download_image(image_url, dest):
+            w, h = inspect_image_size(dest)
+            layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
+            print(f"[MEDIA] {shot_id}: official url ({w}x{h}) -> {layout}")
+            return ResolvedMedia(
+                filename=dest_name,
+                width=w,
+                height=h,
+                layout=layout,
+                source_note="official:url",
+            )
+
+    # 3. Online high-res photo lookup (company official queries first -> Wikimedia -> Openverse)
+    queries_to_try: list[str] = []
+    if company and company.strip():
+        comp = company.strip()
+        if query and comp.lower() in query.lower():
+            queries_to_try.append(query.strip())
+        queries_to_try.append(f"{comp} official")
+        queries_to_try.append(f"{comp} headquarters")
+    if query and query.strip() and query.strip() not in queries_to_try:
+        queries_to_try.append(query.strip())
         words = query.strip().split()
         if len(words) > 2:
             queries_to_try.append(" ".join(words[:2]))
         if len(words) > 1:
             queries_to_try.append(words[0])
 
-        for q in queries_to_try:
-            slug = hashlib.md5(q.encode("utf-8")).hexdigest()[:8]
-            dest_name = f"{shot_id}_{slug}.jpg"
-            dest = assets_out_dir / dest_name
-            for provider_name, searcher in (("wikimedia", _search_wikimedia), ("openverse", _search_openverse)):
-                candidates = searcher(q)
-                for img_url, _, _ in candidates[:4]:
-                    if _download_image(img_url, dest):
-                        w, h = inspect_image_size(dest)
-                        layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
-                        print(f"[MEDIA] {shot_id}: {provider_name} '{q}' ({w}x{h}) -> {layout}")
-                        return ResolvedMedia(
-                            filename=dest_name,
-                            width=w,
-                            height=h,
-                            layout=layout,
-                            source_note=f"{provider_name}:{q}",
-                        )
+    for q in queries_to_try:
+        slug = hashlib.md5(q.encode("utf-8")).hexdigest()[:8]
+        dest_name = f"{shot_id}_{slug}.jpg"
+        dest = assets_out_dir / dest_name
+        for provider_name, candidates in (
+            ("wikimedia", _search_wikimedia(q, company=company)),
+            ("openverse", _search_openverse(q)),
+        ):
+            for img_url, _, _ in candidates[:4]:
+                if _download_image(img_url, dest):
+                    w, h = inspect_image_size(dest)
+                    layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
+                    print(f"[MEDIA] {shot_id}: {provider_name} '{q}' ({w}x{h}) -> {layout}")
+                    return ResolvedMedia(
+                        filename=dest_name,
+                        width=w,
+                        height=h,
+                        layout=layout,
+                        source_note=f"{provider_name}:{q}",
+                    )
 
-    # 3. Graceful fallback (no external image available)
+    # 4. Graceful fallback (no external image available)
     print(f"[MEDIA] {shot_id}: no image found for query={query!r}, falling back to dark backdrop")
     return ResolvedMedia(
         filename=None,
