@@ -271,7 +271,7 @@ def main() -> None:
     parser.add_argument("--input", type=Path, required=True, help="Path to weekly script JSON")
     parser.add_argument("--output", type=Path, default=None, help="Output MP4 path")
     parser.add_argument("--voice", default=DEFAULT_VOICE, help="edge-tts fallback voice")
-    parser.add_argument("--rate", default=DEFAULT_RATE, help="Speech rate (e.g. +8%)")
+    parser.add_argument("--rate", default=DEFAULT_RATE, help="Speech rate (e.g. +8%%)")
     parser.add_argument("--tts-backend", default="auto", choices=["auto", "fish-audio", "edge-tts"])
     parser.add_argument("--refresh-market", action="store_true", help="Fetch fresh weekly market data via yfinance")
     parser.add_argument("--skip-render", action="store_true", help="Only prepare assets and props.json")

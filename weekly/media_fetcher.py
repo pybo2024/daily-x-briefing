@@ -211,23 +211,31 @@ def resolve_shot_media(
 
     # 2. Online high-res photo lookup (Wikimedia Commons -> Openverse)
     if query:
-        slug = hashlib.md5(query.encode("utf-8")).hexdigest()[:8]
-        dest_name = f"{shot_id}_{slug}.jpg"
-        dest = assets_out_dir / dest_name
-        for provider_name, searcher in (("wikimedia", _search_wikimedia), ("openverse", _search_openverse)):
-            candidates = searcher(query)
-            for img_url, _, _ in candidates[:4]:
-                if _download_image(img_url, dest):
-                    w, h = inspect_image_size(dest)
-                    layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
-                    print(f"[MEDIA] {shot_id}: {provider_name} '{query}' ({w}x{h}) -> {layout}")
-                    return ResolvedMedia(
-                        filename=dest_name,
-                        width=w,
-                        height=h,
-                        layout=layout,
-                        source_note=f"{provider_name}:{query}",
-                    )
+        queries_to_try = [query.strip()]
+        words = query.strip().split()
+        if len(words) > 2:
+            queries_to_try.append(" ".join(words[:2]))
+        if len(words) > 1:
+            queries_to_try.append(words[0])
+
+        for q in queries_to_try:
+            slug = hashlib.md5(q.encode("utf-8")).hexdigest()[:8]
+            dest_name = f"{shot_id}_{slug}.jpg"
+            dest = assets_out_dir / dest_name
+            for provider_name, searcher in (("wikimedia", _search_wikimedia), ("openverse", _search_openverse)):
+                candidates = searcher(q)
+                for img_url, _, _ in candidates[:4]:
+                    if _download_image(img_url, dest):
+                        w, h = inspect_image_size(dest)
+                        layout = decide_layout(w, h, preferred=preferred_layout, is_chart=is_chart)
+                        print(f"[MEDIA] {shot_id}: {provider_name} '{q}' ({w}x{h}) -> {layout}")
+                        return ResolvedMedia(
+                            filename=dest_name,
+                            width=w,
+                            height=h,
+                            layout=layout,
+                            source_note=f"{provider_name}:{q}",
+                        )
 
     # 3. Graceful fallback (no external image available)
     print(f"[MEDIA] {shot_id}: no image found for query={query!r}, falling back to dark backdrop")
