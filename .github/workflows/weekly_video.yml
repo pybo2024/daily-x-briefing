@@ -95,6 +95,17 @@ jobs:
             ${{ env.WEEKLY_SCRIPT_PATH }}
           retention-days: 14
 
+      - name: Archive video to Google Drive (美股发推/YYYY-MM-DD/)
+        env:
+          TZ: Asia/Shanghai
+          GDRIVE_ROOT_FOLDER_ID: "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+        run: |
+          MP4_FILE=$(ls -t output/*weekly*.mp4 | head -n 1)
+          uv run python weekly/upload_to_gdrive.py --file "$MP4_FILE" --skip-if-unconfigured
+
       - name: Auto-post video to X (Saturday schedule or manual opt-in)
         if: github.event_name == 'schedule' || inputs.post_to_x == true
         env:
