@@ -10,12 +10,12 @@ export const RemotionRoot: React.FC = () => {
   return (
     <Composition
       id="WeeklyBriefing"
-      component={WeeklyBriefing}
+      component={WeeklyBriefing as unknown as React.FC<Record<string, unknown>>}
       durationInFrames={typedProps.totalDurationInFrames || 3600}
       fps={typedProps.fps || 30}
       width={typedProps.width || 1080}
       height={typedProps.height || 1350}
-      defaultProps={typedProps}
+      defaultProps={typedProps as unknown as Record<string, unknown>}
     />
   );
 };

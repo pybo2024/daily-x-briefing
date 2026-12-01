@@ -98,28 +98,49 @@ export const NewsScene: React.FC<NewsSceneProps> = ({ item, index, totalItems, w
         })}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, overflow: "hidden" }}>
           <span
             style={{
-              padding: "8px 20px",
+              padding: "8px 18px",
               borderRadius: 999,
               backgroundColor: theme.softBg,
               border: `1.5px solid ${theme.border}`,
               color: theme.accent,
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: 800,
-              letterSpacing: "0.04em",
+              letterSpacing: "0.03em",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             {theme.label}
           </span>
           {item.tag ? (
-            <span style={{ fontSize: 23, color: "#cbd5e1", fontWeight: 600 }}>{item.tag}</span>
+            <span
+              style={{
+                fontSize: 22,
+                color: "#cbd5e1",
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {item.tag}
+            </span>
           ) : null}
         </div>
-        <span style={{ fontSize: 22, color: "rgba(248,250,252,0.72)", fontWeight: 700 }}>
-          {weekLabel} · {String(index + 1).padStart(2, "0")}/{String(totalItems).padStart(2, "0")}
+        <span
+          style={{
+            fontSize: 22,
+            color: "rgba(248,250,252,0.8)",
+            fontWeight: 700,
+            whiteSpace: "nowrap",
+            flexShrink: 0,
+          }}
+        >
+          {String(index + 1).padStart(2, "0")} / {String(totalItems).padStart(2, "0")}
         </span>
       </div>
     </div>
@@ -332,6 +353,7 @@ export const NewsScene: React.FC<NewsSceneProps> = ({ item, index, totalItems, w
               width: "100%",
               height: "100%",
               objectFit: "cover",
+              objectPosition: activeShot.object_position || "center 25%",
               transform: `scale(${kbScale}) translateX(${kbTranslateX}px)`,
             }}
           />
