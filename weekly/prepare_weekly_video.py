@@ -144,16 +144,19 @@ def build_props(
         shutil.copy2(src, dest)
         return f"audio/{name}"
 
+    is_tribute = str(script.get("bgm_style", "")).strip() == "tribute" or str(script.get("composition", "")).strip() == "TributeVideo"
+    tail_pad = 1.05 if is_tribute else SCENE_TAIL_PAD_SEC
+
     # Intro segment
     intro_mp3, intro_dur, intro_cues = tts_results[0]
-    intro_frames = sec_to_frames(intro_dur + SCENE_TAIL_PAD_SEC)
+    intro_frames = sec_to_frames(intro_dur + tail_pad)
     intro_audio_rel = copy_audio(intro_mp3, "intro.mp3")
 
     # News item segments + adaptive media resolution
     prepared_items: list[dict[str, Any]] = []
     for idx, item in enumerate(items):
         seg_mp3, seg_dur, seg_cues = tts_results[idx + 1]
-        seg_frames = sec_to_frames(seg_dur + SCENE_TAIL_PAD_SEC)
+        seg_frames = sec_to_frames(seg_dur + tail_pad)
         seg_audio_rel = copy_audio(seg_mp3, f"item_{idx + 1:02d}.mp3")
 
         raw_shots = item.get("shots") or []
