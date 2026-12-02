@@ -20,10 +20,10 @@
       "narration": "1930年出生于奥马哈，他11岁买下人生第一只股票，师从格雷厄姆。1965年，他接手濒临倒闭的纺织厂伯克希尔，谁也没想到，一场跨越60年的复利奇迹就此开启。",
       "shots": [
         {
-          "local_image": "../assets/buffett_tribute/02_berkshire_hq.jpg",
-          "object_position": "center 22%",
+          "local_image": "../assets/buffett_tribute/02_young_buffett_collage.jpg",
+          "object_position": "center center",
           "layout": "cinematic",
-          "caption_badge": "奥马哈 · 伯克希尔总部"
+          "caption_badge": "奥马哈 · 1931 幼年与 1947 少年"
         }
       ]
     },
