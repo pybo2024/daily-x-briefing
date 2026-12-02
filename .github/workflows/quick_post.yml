@@ -22,6 +22,15 @@ on:
         required: false
         default: ""
         type: string
+      video_run_id:
+        description: "Optional GitHub Actions run ID containing a rendered .mp4 artifact to attach"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   post-text:
@@ -38,10 +47,12 @@ jobs:
 
       - name: Publish tweet to X
         env:
+          GH_TOKEN: ${{ github.token }}
           TWEET_TEXT: ${{ github.event.inputs.text }}
           IMAGE_BASE64: ${{ github.event.inputs.image_base64 }}
           IMAGE_PATH: ${{ github.event.inputs.image_path }}
           QUOTE_TWEET: ${{ github.event.inputs.quote_tweet }}
+          VIDEO_RUN_ID: ${{ github.event.inputs.video_run_id }}
           X_API_KEY: ${{ secrets.X_API_KEY }}
           X_API_SECRET: ${{ secrets.X_API_SECRET }}
           X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
@@ -51,7 +62,16 @@ jobs:
           if [ -n "$QUOTE_TWEET" ]; then
             QUOTE_ARGS=(--quote-tweet "$QUOTE_TWEET")
           fi
-          if [ -n "$IMAGE_BASE64" ]; then
+          if [ -n "$VIDEO_RUN_ID" ]; then
+            mkdir -p /tmp/video_art
+            gh run download "$VIDEO_RUN_ID" --repo "${{ github.repository }}" -D /tmp/video_art
+            VIDEO_FILE=$(find /tmp/video_art -name "*.mp4" | head -n 1)
+            if [ -z "$VIDEO_FILE" ]; then
+              echo "No .mp4 found in run $VIDEO_RUN_ID" >&2
+              exit 1
+            fi
+            uv run python post_to_x.py --video "$VIDEO_FILE" --text "$TWEET_TEXT" "${QUOTE_ARGS[@]}"
+          elif [ -n "$IMAGE_BASE64" ]; then
             IMG_FILE=$(uv run python -c 'import base64, os; data = base64.b64decode(os.environ["IMAGE_BASE64"]); ext = "png" if data.startswith(b"\x89PNG") else "jpg"; p = f"/tmp/tweet_image.{ext}"; open(p, "wb").write(data); print(p)')
             uv run python post_to_x.py --image "$IMG_FILE" --text "$TWEET_TEXT" "${QUOTE_ARGS[@]}"
           elif [ -n "$IMAGE_PATH" ]; then
