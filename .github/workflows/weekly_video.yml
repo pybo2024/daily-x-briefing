@@ -23,6 +23,10 @@ on:
         description: "Speech rate"
         required: false
         default: "+8%"
+      tts_backend:
+        description: "TTS backend (auto, edge-tts, fish-audio)"
+        required: false
+        default: "auto"
       post_to_x:
         description: "Auto-post rendered MP4 to X (always true on Saturday schedule)"
         type: boolean
@@ -83,6 +87,7 @@ jobs:
             --input "${WEEKLY_SCRIPT_PATH}" \
             --voice "${{ inputs.voice || 'zh-CN-XiaoxiaoNeural' }}" \
             --rate "${{ inputs.rate || '+8%' }}" \
+            --tts-backend "${{ inputs.tts_backend || 'auto' }}" \
             $REFRESH_FLAG
 
       - name: Upload 2-min weekly MP4 artifact for preview
