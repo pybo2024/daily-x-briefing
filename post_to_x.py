@@ -289,10 +289,18 @@ def post_image_to_x(
         creds["access_token_secret"],
     )
     api = tweepy.API(auth, wait_on_rate_limit=True)
-    media = api.media_upload(
-        filename=str(image_path),
-        media_category="tweet_image",
-    )
+    if image_path.suffix.lower() == ".gif":
+        media = api.media_upload(
+            filename=str(image_path),
+            media_category="tweet_gif",
+            chunked=True,
+            wait_for_async_finalize=True,
+        )
+    else:
+        media = api.media_upload(
+            filename=str(image_path),
+            media_category="tweet_image",
+        )
     media_id = str(media.media_id)
     print(f"[X] Image uploaded (media_id={media_id}). Publishing tweet...")
 
