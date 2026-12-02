@@ -1,0 +1,109 @@
+{
+  "composition": "TributeVideo",
+  "bgm_style": "tribute",
+  "week_label": "IN MEMORIAM",
+  "date_range": "1930 – 2026",
+  "title": "沃伦·巴菲特",
+  "subtitle": "奥马哈先知 · 享年 96 岁",
+  "intro_image": "../assets/buffett_tribute/01_buffett_portrait.jpg",
+  "intro_narration": "2026年12月1日，沃伦·巴菲特安详离世，享年96岁。一个属于价值投资的黄金时代，正式落幕。",
+  "items": [
+    {
+      "category": "macro",
+      "tag": "1930 – 1965 · 少年启程",
+      "title": "11 岁买入首股，接手纺织厂开启传奇",
+      "subtitle": "师从价值投资之父格雷厄姆，25 岁回奥马哈创业，1965 年掌舵伯克希尔",
+      "metric_value": "11 岁",
+      "metric_label": "买下人生首股",
+      "metric_is_up": true,
+      "highlights": ["11 岁", "格雷厄姆", "伯克希尔"],
+      "narration": "1930年出生于奥马哈，他11岁买下人生第一只股票，师从格雷厄姆。1965年，他接手濒临倒闭的纺织厂伯克希尔，谁也没想到，一场跨越60年的复利奇迹就此开启。",
+      "shots": [
+        {
+          "local_image": "../assets/buffett_tribute/02_berkshire_hq.jpg",
+          "object_position": "center 22%",
+          "layout": "cinematic",
+          "caption_badge": "奥马哈 · 伯克希尔总部"
+        }
+      ]
+    },
+    {
+      "category": "us_stock",
+      "tag": "60 年复利 · 万亿帝国",
+      "title": "把 2500 万美元纺织厂，变成万亿商业传奇",
+      "subtitle": "重仓可口可乐、美国运通、苹果，成为美国首个万亿美元非科技企业",
+      "metric_value": "$1.1T+",
+      "metric_label": "伯克希尔市值",
+      "metric_is_up": true,
+      "highlights": ["1.1 万亿美元", "可口可乐", "苹果"],
+      "narration": "60年间，他把伯克希尔打造成市值超1.1万亿美元的庞大帝国。从可口可乐、美国运通到苹果，他用最朴素的常识证明：投资好公司并与时间为友，远胜一切华尔街喧嚣。",
+      "shots": [
+        {
+          "local_image": "../assets/buffett_tribute/05_berkshire_meeting.jpg",
+          "object_position": "center 25%",
+          "layout": "cinematic",
+          "caption_badge": "奥马哈 · 资本主义的伍德斯托克"
+        }
+      ]
+    },
+    {
+      "category": "ai",
+      "tag": "半个世纪 · 灵魂搭档",
+      "title": "查理是建筑师，而我是总承包商",
+      "subtitle": "与查理·芒格并肩走过半个多世纪，如今两位老友终于重逢",
+      "metric_value": "60+ 年",
+      "metric_label": "世纪搭档情谊",
+      "metric_is_up": true,
+      "highlights": ["查理·芒格", "建筑师", "重逢"],
+      "narration": "他一生最珍视的搭档，是同样来自奥马哈的查理·芒格。2023年芒格以99岁高龄离世，巴菲特曾动情写道：查理是伯克希尔的建筑师，而我是总承包商。如今，两位老友终于重逢。",
+      "shots": [
+        {
+          "local_image": "../assets/buffett_tribute/03_charlie_munger.jpg",
+          "layout": "split",
+          "caption_badge": "查理·芒格 (1924 – 2023)"
+        }
+      ]
+    },
+    {
+      "category": "crypto",
+      "tag": "极简与慷慨 · 真实人生",
+      "title": "住 3.15 万美元老宅，捐出 99% 财富",
+      "subtitle": "1958 年买下的奥马哈住宅住了 68 年，生前累计慈善捐赠超 660 亿美元",
+      "metric_value": "99%+",
+      "metric_label": "承诺捐作慈善",
+      "metric_is_up": true,
+      "highlights": ["3.15 万美元", "99%", "660 亿美元"],
+      "narration": "身家超1500亿美元，他却住了一辈子1958年花3.15万美元买下的老房子，每天喝樱桃可乐、自己开车上班；同时承诺捐出超过99%的个人财富，生前已累计捐出超660亿美元。",
+      "shots": [
+        {
+          "local_image": "../assets/buffett_tribute/04_omaha_home.jpg",
+          "object_position": "center 35%",
+          "layout": "cinematic",
+          "caption_badge": "奥马哈老宅 · 1958 年购入"
+        }
+      ]
+    },
+    {
+      "category": "macro",
+      "tag": "2025 – 2026 · 体面谢幕",
+      "title": "时间老人终会获胜，但他对我相当慷慨",
+      "subtitle": "2025 年底卸任 CEO 交棒阿贝尔，留给世界半个世纪的智慧与坦荡",
+      "metric_value": "96 岁",
+      "metric_label": "传奇一生谢幕",
+      "metric_is_up": true,
+      "highlights": ["时间老人", "相当慷慨", "总统自由勋章"],
+      "narration": "2025年底，他体面卸任CEO交棒阿贝尔。在最后的致股东信里，他幽默而平静地写道：时间老人终会获胜，不过，他对我也算相当慷慨了。",
+      "shots": [
+        {
+          "local_image": "../assets/buffett_tribute/06_buffett_legacy.jpg",
+          "object_position": "center 20%",
+          "layout": "cinematic",
+          "caption_badge": "白宫历史留影 · 总统自由勋章得主"
+        }
+      ]
+    }
+  ],
+  "outro_quote": "你应该先写好自己的讣告，然后想办法让自己活得配得上这篇讣告。",
+  "outro_narration": "他曾说，先写好自己的讣告，再想办法活得配得上它。巴菲特做到了。一路走好，奥马哈先知。",
+  "outro_cta": "致敬沃伦·巴菲特 · 愿价值与理性长存"
+}
