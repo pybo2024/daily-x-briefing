@@ -110,6 +110,7 @@ def build_video(
         narrations.append(text)
 
     print("[1/4] Generating neural TTS voiceover...")
+    tts_report: dict[str, object] = {}
     audio_segments = synthesize_narration_segments(
         narrations,
         work_dir,
@@ -118,6 +119,7 @@ def build_video(
         tts_backend=tts_backend,
         fish_reference_id=fish_reference_id,
         fish_model=fish_model,
+        report_out=tts_report,
     )
 
     print("[2/4] Rendering 4:5 editorial card slides...")
@@ -140,14 +142,35 @@ def build_video(
             global_cues.append((time_offset + s, time_offset + e, txt))
         time_offset += dur
 
-    max_x_seconds = 115.0
+    # X non-Premium video limit is 140s (2m20s); leave 5s safety margin to avoid unnecessary speedup
+    max_x_seconds = 135.0
     speed = time_offset / max_x_seconds if time_offset > max_x_seconds else 1.0
     if speed > 1.0:
         print(
             f"[4/4] Total duration {time_offset:.1f}s exceeds {max_x_seconds:.0f}s X limit; "
-            f"speeding up {speed:.2f}x to fit under 2 minutes."
+            f"speeding up {speed:.2f}x to fit under 140s."
         )
         global_cues = [(s / speed, e / speed, txt) for s, e, txt in global_cues]
+
+    tts_report.update(
+        {
+            "raw_total_duration_sec": round(time_offset, 2),
+            "max_x_seconds": max_x_seconds,
+            "ffmpeg_speed_factor": round(speed, 3),
+            "final_duration_sec": round(time_offset / speed, 2),
+        }
+    )
+    report_path = briefing_json.with_name(f"{briefing_json.stem}_tts_report.json")
+    report_path.write_text(json.dumps(tts_report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(
+        f"[TTS Report] backend={tts_report.get('requested_backend')} "
+        f"(model={tts_report.get('fish_model')}), "
+        f"fish={tts_report.get('fish_segments')}/{tts_report.get('total_segments')}, "
+        f"edge_fallback={tts_report.get('edge_fallback_segments')}/{tts_report.get('total_segments')}, "
+        f"rate={tts_report.get('rate')}, raw={tts_report['raw_total_duration_sec']}s, "
+        f"ffmpeg_speed={tts_report['ffmpeg_speed_factor']:.2f}x, "
+        f"final={tts_report['final_duration_sec']}s"
+    )
 
     ass_path = write_ass_subtitles(global_cues, work_dir / "subtitles.ass")
 

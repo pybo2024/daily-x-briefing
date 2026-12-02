@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -16,9 +17,11 @@ import edge_tts
 import imageio_ffmpeg
 
 DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
-DEFAULT_RATE = "+8%"
+DEFAULT_RATE = "+0%"
 DEFAULT_FISH_MODEL = "s2.1-pro-free"
 FISH_TTS_URL = "https://api.fish.audio/v1/tts"
+FISH_RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
+FISH_RETRY_DELAYS = (3, 8)
 
 
 def get_audio_duration(audio_path: Path) -> float:
@@ -105,7 +108,7 @@ def split_caption_chunks(text: str, max_chars: int = 18) -> list[str]:
 
 
 def _rate_to_speed_factor(rate: str) -> float:
-    """Convert edge-tts style rate (e.g. '+8%', '-10%') into speed multiplier."""
+    """Convert edge-tts style rate (e.g. '+0%', '+8%', '-10%') into speed multiplier."""
     match = re.fullmatch(r"\s*([+-]?\d+(?:\.\d+)?)%\s*", rate or "")
     if not match:
         return 1.0
@@ -123,7 +126,7 @@ def _synth_fish_audio(
     speed: float = 1.0,
     endpoint: str | None = None,
 ) -> None:
-    """Call Fish Audio POST /v1/tts endpoint and save MP3 audio."""
+    """Call Fish Audio POST /v1/tts endpoint with retry backoff and save MP3 audio."""
     target_url = endpoint or FISH_TTS_URL
     body: dict[str, Any] = {
         "text": text,
@@ -142,17 +145,44 @@ def _synth_fish_audio(
         "Content-Type": "application/json",
         "model": model,
     }
-    req = urllib.request.Request(target_url, data=payload, headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            audio_bytes = resp.read()
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"Fish Audio HTTP {exc.code}: {err_body}") from exc
-
-    if len(audio_bytes) < 256:
-        raise RuntimeError(f"Fish Audio returned empty/invalid audio ({len(audio_bytes)} bytes)")
-    out_mp3.write_bytes(audio_bytes)
+    max_attempts = 1 + len(FISH_RETRY_DELAYS)
+    last_exc: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        req = urllib.request.Request(target_url, data=payload, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                audio_bytes = resp.read()
+            if len(audio_bytes) < 256:
+                raise RuntimeError(
+                    f"Fish Audio returned empty/invalid audio ({len(audio_bytes)} bytes)"
+                )
+            out_mp3.write_bytes(audio_bytes)
+            return
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+            last_exc = RuntimeError(f"Fish Audio HTTP {exc.code}: {err_body}")
+            if exc.code in FISH_RETRYABLE_HTTP_CODES and attempt < max_attempts:
+                delay = FISH_RETRY_DELAYS[attempt - 1]
+                print(
+                    f"[TTS] Fish Audio attempt {attempt}/{max_attempts} HTTP {exc.code}; "
+                    f"retrying in {delay}s..."
+                )
+                time.sleep(delay)
+                continue
+            raise last_exc from exc
+        except Exception as exc:
+            last_exc = exc
+            if attempt < max_attempts:
+                delay = FISH_RETRY_DELAYS[attempt - 1]
+                print(
+                    f"[TTS] Fish Audio attempt {attempt}/{max_attempts} failed ({exc}); "
+                    f"retrying in {delay}s..."
+                )
+                time.sleep(delay)
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
 
 
 async def _synth_segment_async(
@@ -171,11 +201,15 @@ def synthesize_narration_segments(
     tts_backend: str = "auto",
     fish_reference_id: str | None = None,
     fish_model: str | None = None,
+    report_out: dict[str, Any] | None = None,
 ) -> list[tuple[Path, float, list[tuple[float, float, str]]]]:
     """Synthesize each slide's narration and compute relative subtitle cues.
 
-    Uses Fish Audio when FISH_AUDIO_API_KEY is configured (or tts_backend='fish-audio'),
-    and automatically falls back to edge-tts on failure or when unconfigured.
+    - tts_backend='fish-audio': strictly uses Fish Audio (with retry backoff) and raises on failure
+      instead of silently falling back to edge-tts.
+    - tts_backend='auto': uses Fish Audio when FISH_AUDIO_API_KEY is configured, falling back to
+      edge-tts if Fish Audio fails or is unconfigured.
+    - tts_backend='edge-tts': always uses edge-tts.
 
     Returns list of (mp3_path, duration_sec, [(rel_start, rel_end, caption_text), ...]).
     """
@@ -192,7 +226,8 @@ def synthesize_narration_segments(
     speed = _rate_to_speed_factor(rate)
 
     backend = (tts_backend or os.environ.get("TTS_BACKEND", "auto")).strip().lower()
-    if backend == "fish-audio":
+    strict_fish = backend == "fish-audio"
+    if strict_fish:
         if not fish_api_key:
             raise RuntimeError("tts_backend='fish-audio' requires FISH_AUDIO_API_KEY")
         use_fish = True
@@ -202,15 +237,22 @@ def synthesize_narration_segments(
         use_fish = bool(fish_api_key)
 
     if use_fish:
-        ref_desc = ref_id or "default"
-        print(f"[1/4] Using Fish Audio TTS (model={model}, reference_id={ref_desc}, speed={speed:.2f})")
+        ref_desc = "configured" if ref_id else "default"
+        mode_desc = "strict" if strict_fish else "auto-fallback"
+        print(
+            f"[1/4] Using Fish Audio TTS (mode={mode_desc}, model={model}, "
+            f"reference_id={ref_desc}, speed={speed:.2f})"
+        )
     else:
         print(f"[1/4] Using edge-tts ({voice}, rate={rate})")
 
     results: list[tuple[Path, float, list[tuple[float, float, str]]]] = []
+    segment_backends: list[str] = []
+    segment_durations: list[float] = []
     for idx, text in enumerate(texts):
         mp3_path = audio_dir / f"seg_{idx:02d}.mp3"
         synthesized = False
+        used_backend = "edge-tts"
         if use_fish:
             try:
                 _synth_fish_audio(
@@ -222,7 +264,12 @@ def synthesize_narration_segments(
                     speed=speed,
                 )
                 synthesized = True
+                used_backend = "fish-audio"
             except Exception as exc:
+                if strict_fish:
+                    raise RuntimeError(
+                        f"Strict Fish Audio TTS failed on segment {idx} after retries: {exc}"
+                    ) from exc
                 print(
                     f"[TTS] Fish Audio failed on segment {idx} ({exc}); "
                     f"falling back to edge-tts ({voice})..."
@@ -230,8 +277,11 @@ def synthesize_narration_segments(
 
         if not synthesized:
             asyncio.run(_synth_segment_async(text, mp3_path, voice=voice, rate=rate))
+            used_backend = "edge-tts"
 
         duration = trim_trailing_silence(mp3_path)
+        segment_backends.append(used_backend)
+        segment_durations.append(round(duration, 2))
 
         chunks = split_caption_chunks(text)
         total_weight = sum(max(len(c), 1) for c in chunks)
@@ -243,6 +293,26 @@ def synthesize_narration_segments(
             cursor += seg_dur
 
         results.append((mp3_path, duration, cues))
+
+    if report_out is not None:
+        fish_count = sum(1 for b in segment_backends if b == "fish-audio")
+        edge_count = sum(1 for b in segment_backends if b == "edge-tts")
+        report_out.update(
+            {
+                "requested_backend": backend,
+                "strict_fish": strict_fish,
+                "fish_model": model if use_fish else None,
+                "fish_reference_id_configured": bool(ref_id),
+                "rate": rate,
+                "fish_speed": round(speed, 3),
+                "fallback_voice": voice,
+                "total_segments": len(segment_backends),
+                "fish_segments": fish_count,
+                "edge_fallback_segments": edge_count,
+                "segment_backends": segment_backends,
+                "segment_durations_sec": segment_durations,
+            }
+        )
 
     return results
 
