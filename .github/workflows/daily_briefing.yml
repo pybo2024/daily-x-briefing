@@ -3,14 +3,23 @@ name: Daily X Briefing Video
 on:
   workflow_dispatch:
     inputs:
+      tts_backend:
+        description: "TTS backend (fish-audio enforces strict Fish Audio without edge-tts fallback)"
+        type: choice
+        options:
+          - fish-audio
+          - auto
+          - edge-tts
+        required: false
+        default: "fish-audio"
       voice:
-        description: "edge-tts voice"
+        description: "edge-tts fallback voice"
         required: false
         default: "zh-CN-XiaoxiaoNeural"
       rate:
         description: "Speech rate"
         required: false
-        default: "+8%"
+        default: "+0%"
       post_to_x:
         description: "Auto-post video to X (Twitter)"
         type: boolean
@@ -47,7 +56,10 @@ jobs:
           FISH_AUDIO_REFERENCE_ID: ${{ secrets.FISH_AUDIO_REFERENCE_ID }}
           FISH_AUDIO_MODEL: ${{ secrets.FISH_AUDIO_MODEL }}
         run: |
-          uv run python build_video.py --voice "${{ github.event.inputs.voice || 'zh-CN-XiaoxiaoNeural' }}" --rate "${{ github.event.inputs.rate || '+8%' }}"
+          uv run python build_video.py \
+            --tts-backend "${{ github.event.inputs.tts_backend || 'fish-audio' }}" \
+            --voice "${{ github.event.inputs.voice || 'zh-CN-XiaoxiaoNeural' }}" \
+            --rate "${{ github.event.inputs.rate || '+0%' }}"
 
       - name: Publish briefing summary to job summary
         env:
@@ -59,25 +71,47 @@ jobs:
           import json, os, pathlib
 
           today = os.environ["TODAY"]
-          p = pathlib.Path(f"data/{today}.json")
-          if not p.exists():
-              raise SystemExit(0)
+          lines = []
 
-          data = json.loads(p.read_text(encoding="utf-8"))
-          date_val = data.get("date", today)
-          lines = [f"## Daily X Briefing ({date_val})", ""]
-          for i, it in enumerate(data.get("items", []), 1):
-              hero = it.get("hero_card") or {}
-              m_label = hero.get("metric_label", "")
-              m_val = hero.get("metric_value", "")
-              metric = f"{m_label}: {m_val}".strip(": ")
-              title = it.get("title", "")
-              summary = it.get("summary", "")
-              source = it.get("source", "")
-              lines.append(f"{i}. **{title}** (`{metric}`) — {summary} ({source})")
+          tts_path = pathlib.Path(f"data/{today}_tts_report.json")
+          if tts_path.exists():
+              tts = json.loads(tts_path.read_text(encoding="utf-8"))
+              fish_n = tts.get("fish_segments", 0)
+              edge_n = tts.get("edge_fallback_segments", 0)
+              total_n = tts.get("total_segments", 0)
+              model = tts.get("fish_model") or "N/A"
+              ref_ok = "已配置" if tts.get("fish_reference_id_configured") else "默认音色"
+              status = "✅ 全部命中 Fish Audio" if (fish_n == total_n and total_n > 0) else f"⚠️ 含 edge-tts 回退 ({edge_n}/{total_n})"
+              lines.extend(
+                  [
+                      f"## TTS 配音核查 ({today})",
+                      "",
+                      f"- **核查结论**：{status}",
+                      f"- **引擎 / 模型**：`{tts.get('requested_backend')}` / `{model}`（音色 ID：{ref_ok}）",
+                      f"- **分段命中**：Fish Audio `{fish_n}/{total_n}`，edge-tts 回退 `{edge_n}/{total_n}`",
+                      f"- **语速设置**：`rate={tts.get('rate')}`（Fish speed=`{tts.get('fish_speed')}`）",
+                      f"- **时长与二次倍速**：原始 `{tts.get('raw_total_duration_sec')}s` → FFmpeg 倍速 `{tts.get('ffmpeg_speed_factor')}x` → 成片 `{tts.get('final_duration_sec')}s`（上限 `{tts.get('max_x_seconds')}s`）",
+                      "",
+                  ]
+              )
+
+          p = pathlib.Path(f"data/{today}.json")
+          if p.exists():
+              data = json.loads(p.read_text(encoding="utf-8"))
+              date_val = data.get("date", today)
+              lines.extend([f"## Daily X Briefing ({date_val})", ""])
+              for i, it in enumerate(data.get("items", []), 1):
+                  hero = it.get("hero_card") or {}
+                  m_label = hero.get("metric_label", "")
+                  m_val = hero.get("metric_value", "")
+                  metric = f"{m_label}: {m_val}".strip(": ")
+                  title = it.get("title", "")
+                  summary = it.get("summary", "")
+                  source = it.get("source", "")
+                  lines.append(f"{i}. **{title}** (`{metric}`) — {summary} ({source})")
 
           summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary_file:
+          if summary_file and lines:
               with open(summary_file, "a", encoding="utf-8") as f:
                   f.write("\n".join(lines) + "\n")
           PY
@@ -90,6 +124,7 @@ jobs:
             output/*.mp4
             data/${{ env.TODAY }}.json
             data/${{ env.TODAY }}_raw_headlines.json
+            data/${{ env.TODAY }}_tts_report.json
           retention-days: 14
 
       - name: Auto-post video to X (Twitter)
