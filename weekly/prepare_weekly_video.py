@@ -30,35 +30,52 @@ FPS = 30
 SCENE_TAIL_PAD_SEC = 0.45
 
 
-def generate_ambient_bgm(out_wav: Path, duration_sec: float, sample_rate: int = 22050) -> Path:
-    """Synthesize a clean, royalty-free dark financial ambient pulse BGM WAV."""
+def generate_ambient_bgm(
+    out_wav: Path,
+    duration_sec: float,
+    sample_rate: int = 22050,
+    style: str = "weekly",
+) -> Path:
+    """Synthesize a clean, royalty-free ambient BGM WAV (financial pulse or solemn tribute strings)."""
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     total_samples = int(sample_rate * max(duration_sec + 2.0, 10.0))
 
-    # Subtle warm minor-9th chord progression (Am9 -> Fmaj7 -> Dm9 -> Em7), cycling every 16s
-    chords = [
-        (110.00, 164.81, 196.00, 246.94),
-        (87.31, 130.81, 164.81, 220.00),
-        (73.42, 110.00, 146.83, 196.00),
-        (82.41, 123.47, 164.81, 196.00),
-    ]
+    if style == "tribute":
+        # Slow, warm, solemn major-7th / minor-9th string pad (C -> Am7 -> Fmaj7 -> G6), 6s per chord
+        chords = [
+            (130.81, 196.00, 261.63, 329.63),
+            (110.00, 164.81, 220.00, 261.63),
+            (87.31, 130.81, 174.61, 220.00),
+            (98.00, 146.83, 196.00, 246.94),
+        ]
+        bar_len = 6.0
+    else:
+        chords = [
+            (110.00, 164.81, 196.00, 246.94),
+            (87.31, 130.81, 164.81, 220.00),
+            (73.42, 110.00, 146.83, 196.00),
+            (82.41, 123.47, 164.81, 220.00),
+        ]
+        bar_len = 4.0
 
     frames = bytearray()
     for i in range(total_samples):
         t = i / sample_rate
-        chord_idx = int(t // 4.0) % len(chords)
-        local_t = t % 4.0
-        # Soft crossfade envelope per 4s bar
-        bar_env = min(1.0, local_t / 0.35) * min(1.0, (4.0 - local_t) / 0.35)
-        # Gentle 120 BPM sub-pulse
-        pulse = 0.78 + 0.22 * math.sin(2.0 * math.pi * 2.0 * t)
-        # Fade in / fade out
-        global_env = min(1.0, t / 1.5) * min(1.0, max(0.0, (duration_sec + 1.5 - t) / 2.0))
+        chord_idx = int(t // bar_len) % len(chords)
+        local_t = t % bar_len
+        fade_edge = 0.8 if style == "tribute" else 0.35
+        bar_env = min(1.0, local_t / fade_edge) * min(1.0, (bar_len - local_t) / fade_edge)
+        pulse = (
+            (0.92 + 0.08 * math.sin(2.0 * math.pi * 0.25 * t))
+            if style == "tribute"
+            else (0.78 + 0.22 * math.sin(2.0 * math.pi * 2.0 * t))
+        )
+        global_env = min(1.0, t / 2.0) * min(1.0, max(0.0, (duration_sec + 1.5 - t) / 2.5))
 
         freqs = chords[chord_idx]
         sample = 0.0
         for idx, f in enumerate(freqs):
-            weight = 0.40 if idx == 0 else 0.20
+            weight = 0.38 if idx == 0 else 0.20
             sample += weight * math.sin(2.0 * math.pi * f * t)
 
         val = sample * bar_env * pulse * global_env * 0.18
@@ -201,18 +218,39 @@ def build_props(
 
     # 3. Synthesize subtle ambient BGM matching full video length
     bgm_wav = public_audio_dir / "bgm.wav"
-    generate_ambient_bgm(bgm_wav, total_sec)
+    bgm_style = str(script.get("bgm_style", "weekly")).strip() or "weekly"
+    generate_ambient_bgm(bgm_wav, total_sec, style=bgm_style)
+
+    # Optional intro portrait image (for TributeVideo)
+    intro_image_rel: str | None = None
+    if script.get("intro_image"):
+        intro_media = resolve_shot_media(
+            local_image=script.get("intro_image"),
+            query=None,
+            preferred_layout="cinematic",
+            is_chart=False,
+            base_dir=base_dir,
+            assets_out_dir=public_assets_dir,
+            shot_id="intro_portrait",
+        )
+        if intro_media.filename:
+            intro_image_rel = f"assets/{intro_media.filename}"
+
+    composition_id = str(script.get("composition", "WeeklyBriefing")).strip() or "WeeklyBriefing"
 
     props: dict[str, Any] = {
         "fps": FPS,
         "width": 1080,
         "height": 1350,
         "totalDurationInFrames": total_frames,
+        "composition": composition_id,
         "weekLabel": script.get("week_label", "WEEKLY BRIEF"),
         "dateRange": script.get("date_range", ""),
         "title": script.get("title", "美股 · AI · 加密 一周复盘"),
         "subtitle": script.get("subtitle", "2分钟看懂本周核心主线"),
         "bgmAudio": "audio/bgm.wav",
+        "introImage": intro_image_rel,
+        "outroQuote": script.get("outro_quote", ""),
         "intro": {
             "audio": intro_audio_rel,
             "durationInFrames": intro_frames,
@@ -245,18 +283,23 @@ def build_props(
 
     props_path = REMOTION_DIR / "src" / "props.json"
     props_path.write_text(json.dumps(props, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[PROPS] Wrote {props_path} (total {total_sec:.1f}s / {total_frames} frames)")
+    print(f"[PROPS] Wrote {props_path} (composition={composition_id}, total {total_sec:.1f}s / {total_frames} frames)")
     return props, total_sec
 
 
-def render_remotion(out_mp4: Path, browser_executable: str | None = None) -> None:
+def render_remotion(
+    out_mp4: Path,
+    *,
+    composition_id: str = "WeeklyBriefing",
+    browser_executable: str | None = None,
+) -> None:
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "npx",
         "remotion",
         "render",
         "src/index.ts",
-        "WeeklyBriefing",
+        composition_id,
         str(out_mp4.resolve()),
         "--codec=h264",
         "--pixel-format=yuv420p",
@@ -266,12 +309,12 @@ def render_remotion(out_mp4: Path, browser_executable: str | None = None) -> Non
         cmd.append(f"--browser-executable={browser_executable}")
     print(f"[REMOTION] Running: {' '.join(cmd)}")
     subprocess.run(cmd, cwd=REMOTION_DIR, check=True)
-    print(f"[DONE] Rendered weekly video -> {out_mp4}")
+    print(f"[DONE] Rendered video -> {out_mp4}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build 2-min dynamic 4:5 weekly briefing video")
-    parser.add_argument("--input", type=Path, required=True, help="Path to weekly script JSON")
+    parser = argparse.ArgumentParser(description="Build 2-min dynamic 4:5 briefing or tribute video")
+    parser.add_argument("--input", type=Path, required=True, help="Path to script JSON")
     parser.add_argument("--output", type=Path, default=None, help="Output MP4 path")
     parser.add_argument("--voice", default=DEFAULT_VOICE, help="edge-tts fallback voice")
     parser.add_argument("--rate", default=DEFAULT_RATE, help="Speech rate (e.g. +8%%)")
@@ -281,7 +324,7 @@ def main() -> None:
     parser.add_argument("--browser-executable", default=None, help="Optional Chrome/Chromium path for Remotion")
     args = parser.parse_args()
 
-    _, total_sec = build_props(
+    props, total_sec = build_props(
         args.input.resolve(),
         voice=args.voice,
         rate=args.rate,
@@ -291,7 +334,11 @@ def main() -> None:
 
     if not args.skip_render:
         out_mp4 = args.output or (REPO_ROOT / "output" / f"{args.input.stem}.mp4")
-        render_remotion(out_mp4, browser_executable=args.browser_executable)
+        render_remotion(
+            out_mp4,
+            composition_id=props.get("composition", "WeeklyBriefing"),
+            browser_executable=args.browser_executable,
+        )
     else:
         print(f"[SKIP] Props prepared ({total_sec:.1f}s). Run `npx remotion render` in weekly/remotion/.")
 
