@@ -1,0 +1,203 @@
+{
+  "week_label": "WEEKLY BRIEF · W49",
+  "date_range": "2026.12.01 – 12.05",
+  "title": "美股 · AI · 加密 一周复盘",
+  "subtitle": "黑色星期五杀跌、黄仁勋国会大考与 BTC 量子恐慌",
+  "intro_narration": "欢迎收看本周美股、AI 与加密 2 分钟复盘。先看市场温度计：黑色星期五来袭，英伟达周跌 7.6%，比特币暴跌 25%，黄金大涨近 4% 成避风港。本周五大主线，直接看重点。",
+  "weekly_market_snapshot": [
+    {
+      "symbol": "SPX",
+      "name": "标普500",
+      "category": "us_stock",
+      "price": "7,297",
+      "change_pct": "-0.0%",
+      "is_up": false,
+      "sparkline": [7297.49, 7344.73, 7404.2, 7401.26, 7405.98, 7297.07]
+    },
+    {
+      "symbol": "NDX",
+      "name": "纳指100",
+      "category": "us_stock",
+      "price": "26,895",
+      "change_pct": "+0.6%",
+      "is_up": true,
+      "sparkline": [26726.39, 27065.43, 27523.77, 27367.56, 27610.99, 26895.39]
+    },
+    {
+      "symbol": "NVDA",
+      "name": "英伟达",
+      "category": "ai",
+      "price": "138.81",
+      "change_pct": "-7.6%",
+      "is_up": false,
+      "sparkline": [150.25, 152.31, 156.42, 151.72, 150.57, 138.81]
+    },
+    {
+      "symbol": "BTC",
+      "name": "比特币",
+      "category": "crypto",
+      "price": "44,914",
+      "change_pct": "-25.1%",
+      "is_up": false,
+      "sparkline": [59959.48, 59535.66, 59621.58, 58867.99, 52760.89, 44914.36]
+    },
+    {
+      "symbol": "ETH",
+      "name": "以太坊",
+      "category": "crypto",
+      "price": "1,408.7",
+      "change_pct": "-14.9%",
+      "is_up": false,
+      "sparkline": [1654.65, 1663.07, 1661.65, 1645.02, 1610.95, 1408.66]
+    },
+    {
+      "symbol": "GOLD",
+      "name": "现货黄金",
+      "category": "macro",
+      "price": "3,783",
+      "change_pct": "+3.9%",
+      "is_up": true,
+      "sparkline": [3639.6, 3665.8, 3627.7, 3679.5, 3770.9, 3783.3]
+    }
+  ],
+  "items": [
+    {
+      "category": "us_stock",
+      "tag": "美股宏观 · 黑色星期五",
+      "title": "黑色星期五重挫，避险资金涌入黄金",
+      "subtitle": "纳指单日跌 2.37%、VIX 飙升 17%，英伟达与博通齐跌近 8%，黄金周涨 3.9%",
+      "metric_value": "+17%",
+      "metric_label": "VIX 恐慌指数",
+      "metric_is_up": false,
+      "highlights": ["黑色星期五", "VIX 飙升 17%", "黄金", "3783 美元"],
+      "source": "整理自：本周美股发推精选 · 市场收盘数据",
+      "narration": "第一条看美股大势。11月小非农 ADP 仅 7.6 万低于预期，周五市场遭遇黑色星期五，纳指单日大跌 2.37%，VIX 飙升 17%，英伟达和博通双双跌近 8%，避险资金涌入黄金，金价周涨近 4% 逼近 3783 美元。",
+      "shots": [
+        {
+          "query": "New York Stock Exchange Wall Street facade",
+          "layout": "auto",
+          "caption_badge": "华尔街 · 黑色星期五"
+        },
+        {
+          "local_image": "../assets/2026-12-05/07_nfp_nov.jpg",
+          "layout": "auto",
+          "caption_badge": "美国 11 月就业数据"
+        }
+      ]
+    },
+    {
+      "category": "us_stock",
+      "tag": "能源与存储 · 结构分化",
+      "title": "能源法案利好 AI 电力，存储首现分化",
+      "subtitle": "AI 电力燃气轮机迎催化；NAND 23 个月首跌，DRAM Q4 仍涨 9.2%",
+      "metric_value": "+9.2%",
+      "metric_label": "Q4 DRAM 涨幅",
+      "metric_is_up": true,
+      "highlights": ["能源许可改革", "AI 电力", "NAND", "DRAM"],
+      "source": "整理自：本周美股发推精选 · Bernstein / Goldman",
+      "narration": "第二条看美股结构分化。美国能源许可改革法案将签，GEV 等 AI 电力基建赛道再迎催化；存储端则出现冷热分化，高盛刚翻多美光看 1100 美元，但 Bernstein 显示 11 月 NAND 23 个月来首跌，DRAM 仍涨超 9%。",
+      "shots": [
+        {
+          "local_image": "../assets/2026-12-05/04_gev_gas_turbine.jpg",
+          "layout": "auto",
+          "caption_badge": "GEV · AI 电力燃气轮机"
+        },
+        {
+          "local_image": "../assets/2026-12-05/01_bernstein_nand_dram.jpg",
+          "layout": "auto",
+          "caption_badge": "Bernstein 存储分化月报"
+        }
+      ]
+    },
+    {
+      "category": "ai",
+      "tag": "AI 焦点 · 国会大考",
+      "title": "黄仁勋国会宣誓听证，英伟达周跌 7.6%",
+      "subtitle": "众院 7 小时闭门约谈后又赴参院公开听证，华盛顿政治噪音成最大扰动",
+      "metric_value": "-7.6%",
+      "metric_label": "$NVDA 本周表现",
+      "metric_is_up": false,
+      "highlights": ["黄仁勋", "7 小时", "参议院", "政治噪音"],
+      "source": "整理自：AP · 本周美股发推精选",
+      "narration": "第三条聚焦黄仁勋华盛顿大考。先是众议院闭门约谈超 7 小时，周四又在参议院接受两个半小时公开宣誓听证。面对 AI 限速论与合规质询，英伟达周跌 7.6% 收 138.81 美元，政治噪音正成为芯片股最大短期扰动。",
+      "shots": [
+        {
+          "company": "Jensen Huang",
+          "query": "Jensen Huang NVIDIA",
+          "object_position": "center 18%",
+          "layout": "auto",
+          "caption_badge": "黄仁勋 · 华盛顿国会大考"
+        },
+        {
+          "local_image": "../assets/2026-12-05/07_jensen_oath_front.jpg",
+          "layout": "auto",
+          "caption_badge": "参议院公开宣誓现场"
+        }
+      ]
+    },
+    {
+      "category": "ai",
+      "tag": "AI 生态 · 巨头暗战",
+      "title": "英伟达与 Anthropic 跷跷板，生态竞争白热化",
+      "subtitle": "华盛顿游说暗战曝光；OpenRouter 付费榜 Claude 仍领先，谷歌 Antigravity 加速追赶",
+      "metric_value": "3×",
+      "metric_label": "游说捐款差额",
+      "metric_is_up": true,
+      "highlights": ["Anthropic", "跷跷板", "Claude", "Antigravity"],
+      "source": "整理自：OpenRouter · 本周美股发推精选",
+      "narration": "第四条看 AI 巨头博弈。英伟达与 Anthropic 宛如市场跷跷板，华盛顿政治捐款与游说博弈浮出水面。应用端，OpenRouter 付费榜大头仍在 Claude，谷歌 Antigravity 则正式开放港澳，靠编码能力加速追赶。",
+      "shots": [
+        {
+          "company": "NVIDIA",
+          "query": "NVIDIA headquarters",
+          "object_position": "center 22%",
+          "layout": "auto",
+          "caption_badge": "NVIDIA × Anthropic 暗战"
+        }
+      ]
+    },
+    {
+      "category": "crypto",
+      "tag": "加密货币 · 量子恐慌",
+      "title": "量子密码恐慌砸盘，比特币周跌 25%",
+      "subtitle": "NSA 敦促加速后量子过渡 + 八大巨头声明引发抛压，BTC 盘中一度破 4.2 万",
+      "metric_value": "-25.1%",
+      "metric_label": "BTC 本周跌幅",
+      "metric_is_up": false,
+      "highlights": ["后量子密码", "25%", "4.2 万", "风险偏好"],
+      "source": "整理自：NSA · 本周美股发推精选",
+      "narration": "最后看加密货币。本周 NSA 紧急敦促加速后量子密码过渡，叠加科技巨头 PQC 声明引发市场恐慌，比特币 3 天从 5.96 万重挫至 4.49 万，周跌超 25%、盘中一度击穿 4.2 万，风险偏好正在快速收缩。",
+      "shots": [
+        {
+          "query": "Bitcoin cryptocurrency gold coin",
+          "layout": "auto",
+          "caption_badge": "BTC · 后量子恐慌砸盘"
+        },
+        {
+          "local_image": "../assets/2026-12-05/03_btc_usd_chart.jpg",
+          "layout": "auto",
+          "caption_badge": "BTC 暴跌走势图"
+        }
+      ]
+    }
+  ],
+  "next_week_watchlist": [
+    {
+      "day": "宏观焦点",
+      "title": "美联储议息前瞻与美国核心通胀数据",
+      "category": "us_stock"
+    },
+    {
+      "day": "AI 盯盘",
+      "title": "$NVDA 听证会后估值修复 & AI 电力/存储轮动",
+      "category": "ai"
+    },
+    {
+      "day": "加密防线",
+      "title": "BTC 4.2 万关口支撑与 BIP-360 后量子进展",
+      "category": "crypto"
+    }
+  ],
+  "outro_narration": "下周重点盯紧美联储议息预期、英伟达听证会后的情绪修复，以及比特币 4.2 万关口防守。感谢收看，点赞关注，我们下周见。",
+  "outro_cta": "关注我 · 每周 2 分钟看懂美股、AI 与加密"
+}

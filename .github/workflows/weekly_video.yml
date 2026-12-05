@@ -2,8 +2,8 @@ name: Weekly Dynamic X Briefing Video (2-Min)
 
 on:
   schedule:
-    # Every Saturday 12:00 Beijing Time (UTC+8) = Saturday 04:00 UTC
-    - cron: "0 4 * * 6"
+    # Every Saturday 11:47 Beijing Time (UTC+8) = Saturday 03:47 UTC (avoids top-of-hour GitHub cron congestion, finishes ~11:55 BJT)
+    - cron: "47 3 * * 6"
   workflow_dispatch:
     inputs:
       script_path:
