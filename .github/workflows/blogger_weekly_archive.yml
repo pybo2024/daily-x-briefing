@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       handles:
-        description: "Comma-separated X handles without @"
+        description: "Comma-separated X handles (optional :folder_name, e.g. thankUcrypto:熬鹰资本周报)"
         required: false
-        default: "TingHu888,thankUcrypto"
+        default: "TingHu888,thankUcrypto:熬鹰资本周报"
       start_date:
         description: "Start date YYYY-MM-DD (optional, defaults to 6 days before end_date)"
         required: false
@@ -39,17 +39,23 @@ jobs:
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
-          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto' }}
+          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto:熬鹰资本周报' }}
           START_DATE: ${{ github.event.inputs.start_date || '' }}
           END_DATE: ${{ github.event.inputs.end_date || '' }}
         run: |
           IFS=',' read -ra LIST <<< "$HANDLES"
           for raw in "${LIST[@]}"; do
-            h="$(echo "$raw" | xargs)"
-            [ -z "$h" ] && continue
-            echo "=== Archiving @$h ==="
+            entry="$(echo "$raw" | xargs)"
+            [ -z "$entry" ] && continue
+            h="${entry%%:*}"
+            folder=""
+            if [[ "$entry" == *:* ]]; then
+              folder="${entry#*:}"
+            fi
+            echo "=== Archiving @$h (folder: ${folder:-${h}周报}) ==="
             python3 weekly/archive_blogger_weekly.py \
               --handle "$h" \
+              --folder-name "$folder" \
               --start-date "$START_DATE" \
               --end-date "$END_DATE"
           done
