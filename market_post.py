@@ -117,6 +117,11 @@ def main() -> None:
         action="store_true",
         help="Exit cleanly if the resolved session is intraday",
     )
+    parser.add_argument(
+        "--skip-premarket",
+        action="store_true",
+        help="Exit cleanly if the resolved session is premarket",
+    )
     parser.add_argument("--post-to-x", action="store_true", help="Upload card PNG and tweet to X")
     parser.add_argument("--dry-run", action="store_true", help="Preview tweet without calling X API")
     parser.add_argument(
@@ -134,6 +139,9 @@ def main() -> None:
     session = detect_session(et_now) if args.session == "auto" else args.session
     if args.skip_intraday and session == "intraday":
         print("[Market] Intraday session is disabled (--skip-intraday). Skipping.")
+        return
+    if args.skip_premarket and session == "premarket":
+        print("[Market] Premarket session is disabled (--skip-premarket). Skipping.")
         return
     root = Path(__file__).parent
     tag = f"{et_now.strftime('%Y-%m-%d')}_{session}"
