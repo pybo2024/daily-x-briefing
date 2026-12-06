@@ -6,10 +6,10 @@ on:
     - cron: "0 14 * * 0"
   workflow_dispatch:
     inputs:
-      handle:
-        description: "X handle without @"
+      handles:
+        description: "Comma-separated X handles without @"
         required: false
-        default: "TingHu888"
+        default: "TingHu888,thankUcrypto"
       start_date:
         description: "Start date YYYY-MM-DD (optional, defaults to 6 days before end_date)"
         required: false
@@ -22,7 +22,7 @@ on:
 jobs:
   archive-blogger:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,11 +39,20 @@ jobs:
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto' }}
+          START_DATE: ${{ github.event.inputs.start_date || '' }}
+          END_DATE: ${{ github.event.inputs.end_date || '' }}
         run: |
-          python3 weekly/archive_blogger_weekly.py \
-            --handle "${{ github.event.inputs.handle || 'TingHu888' }}" \
-            --start-date "${{ github.event.inputs.start_date || '' }}" \
-            --end-date "${{ github.event.inputs.end_date || '' }}"
+          IFS=',' read -ra LIST <<< "$HANDLES"
+          for raw in "${LIST[@]}"; do
+            h="$(echo "$raw" | xargs)"
+            [ -z "$h" ] && continue
+            echo "=== Archiving @$h ==="
+            python3 weekly/archive_blogger_weekly.py \
+              --handle "$h" \
+              --start-date "$START_DATE" \
+              --end-date "$END_DATE"
+          done
 
       - name: Upload Markdown artifact
         if: always()
