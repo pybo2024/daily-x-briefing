@@ -25,8 +25,8 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "[1/2] 启用 Cloud Run / Cloud Build API（如已启用会自动跳过）..."
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+echo "[1/2] 启用 Cloud Run / Cloud Build / Monitoring API（如已启用会自动跳过）..."
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com monitoring.googleapis.com \
   --project="${PROJECT_ID}" --quiet
 
 echo "[2/2] 部署 ${SERVICE_NAME} 到 Cloud Run (${PROJECT_ID} / ${REGION})..."
@@ -40,7 +40,7 @@ gcloud run deploy "${SERVICE_NAME}" \
   --memory 256Mi \
   --cpu 1 \
   --timeout 60 \
-  --set-env-vars "MCP_SECRET_PATH=${MCP_SECRET_PATH},GITHUB_TOKEN=${GITHUB_TOKEN},GITHUB_REPO=${GITHUB_REPO}" \
+  --set-env-vars "MCP_SECRET_PATH=${MCP_SECRET_PATH},GITHUB_TOKEN=${GITHUB_TOKEN},GITHUB_REPO=${GITHUB_REPO},GCP_PROJECT=${PROJECT_ID}" \
   --quiet
 
 SERVICE_URL="$(gcloud run services describe "${SERVICE_NAME}" \

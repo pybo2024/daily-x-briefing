@@ -2,13 +2,14 @@
 
 专为 **Gemini 网页版 / 手机 App（Custom apps）** 设计的无状态 Streamable HTTP MCP 服务，部署在 Google Cloud Run 上（个人用量基本在免费额度内，自带稳定 HTTPS 域名，无需电脑开机）。
 
-## 提供的 5 个工具
+## 提供的 6 个工具
 
 | 工具 | 说明 | 建议 Gemini 权限 |
 | :--- | :--- | :--- |
 | `fetch_x_post` | 免登录读取 X/Twitter 推文、完整串推、长文 Note、X Article、引用推文与公开回复 | 始终允许 |
 | `check_tweet_copy` | 校验推文文案（`<=280` 加权字数、全角中文标点、不以 `@` 开头、最多 1 个 `$SYMBOL`、0 个 `#Hashtag`） | 始终允许 |
 | `get_publish_runs` | 查询 `quick_post.yml` 及简报工作流最近运行状态和链接 | 始终允许 |
+| `check_gcp_nodes_traffic` | 核查 GCP 节点（`vpn-tw`/`vpn-jp`/`vpn-sg` 等）开关机状态、公网 IP 及本月/近 N 天出站入站流量 | 始终允许 |
 | `publish_x_post` | 校验通过后触发 `pybo2024/daily-x-briefing` 的 `quick_post.yml` 发推（自动安全处理引用链接防 403） | **每次询问（防误发）** |
 | `trigger_briefing_workflow` | 手动触发 `market_pulse.yml` / `daily_briefing.yml` / `weekly_video.yml` | 每次询问 |
 

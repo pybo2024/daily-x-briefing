@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import hmac
 import json
 import os
 import re
 import secrets
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 import uvicorn
@@ -30,6 +32,7 @@ import x_thread
 GITHUB_REPO = os.environ.get("GITHUB_REPO", "pybo2024/daily-x-briefing").strip()
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 GITHUB_BRANCH = os.environ.get("GITHUB_BRANCH", "main").strip()
+GCP_PROJECT = os.environ.get("GCP_PROJECT", "gen-lang-client-0733894106").strip()
 
 _RAW_SECRET = os.environ.get("MCP_SECRET_PATH", "").strip()
 if not _RAW_SECRET:
@@ -51,7 +54,7 @@ ALLOWED_WORKFLOWS = {
 }
 
 INSTRUCTIONS = """\
-X (Twitter) 读推与发推工作流 MCP 服务（对接 pybo2024/daily-x-briefing）。
+X (Twitter) 读推与发推工作流 + GCP 节点流量监控 MCP 服务。
 
 可用能力：
 1. fetch_x_post: 免登录抓取任意 X/Twitter 推文、作者完整串推、长文 Note、X Article、引用推文与公开回复。
@@ -60,6 +63,7 @@ X (Twitter) 读推与发推工作流 MCP 服务（对接 pybo2024/daily-x-briefi
    注意：除非用户明确要求「直接发/立即发布/走 API 发布」，默认只用 check_tweet_copy 输出可直接复制的文案，节省 X API 额度。
 4. get_publish_runs: 查询最近 quick_post.yml 或简报工作流的运行状态与结果链接。
 5. trigger_briefing_workflow: 按需手动触发 market_pulse.yml / daily_briefing.yml / weekly_video.yml。
+6. check_gcp_nodes_traffic: 核查 GCP 项目下各 GCE 节点（如 vpn-tw / vpn-jp / vpn-sg）的开关机状态、公网 IP 及出站/入站流量（默认本月累计 MTD，支持 24h / 7d / 30d / 自定义天数）。
 """
 
 mcp = FastMCP(
@@ -348,6 +352,193 @@ async def trigger_briefing_workflow(workflow: str = "market_pulse.yml") -> str:
         ensure_ascii=False,
         indent=2,
     )
+
+
+async def _get_gcp_access_token(client: httpx.AsyncClient) -> str:
+    env_tok = os.environ.get("GCP_ACCESS_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    resp = await client.get(
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+        headers={"Metadata-Flavor": "Google"},
+        timeout=5.0,
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+
+
+async def _query_monitoring_bytes(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    metric_type: str,
+    start_iso: str,
+    end_iso: str,
+    alignment_seconds: int,
+) -> dict[str, int]:
+    totals: dict[str, int] = {}
+    page_token = ""
+    while True:
+        params = {
+            "filter": f'metric.type="{metric_type}"',
+            "interval.startTime": start_iso,
+            "interval.endTime": end_iso,
+            "aggregation.alignmentPeriod": f"{alignment_seconds}s",
+            "aggregation.perSeriesAligner": "ALIGN_SUM",
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        url = f"https://monitoring.googleapis.com/v3/projects/{GCP_PROJECT}/timeSeries?{urlencode(params)}"
+        resp = await client.get(url, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+        for ts in data.get("timeSeries") or []:
+            name = (ts.get("metric") or {}).get("labels", {}).get("instance_name") or (
+                ts.get("resource") or {}
+            ).get("labels", {}).get("instance_id", "unknown")
+            val = sum(int(p.get("value", {}).get("int64Value", 0)) for p in ts.get("points") or [])
+            totals[name] = totals.get(name, 0) + val
+        page_token = data.get("nextPageToken") or ""
+        if not page_token:
+            break
+    return totals
+
+
+@mcp.tool()
+async def check_gcp_nodes_traffic(period: str = "mtd", days: int = 0) -> str:
+    """Check GCP Compute Engine node status, external IPs, and network traffic (sent/received GB).
+
+    Uses Cloud Run's built-in GCP service account credentials to query Compute Engine & Cloud Monitoring.
+
+    Args:
+        period: Time range preset: "mtd" (month-to-date UTC, default), "24h", "7d", or "30d".
+        days: Optional positive integer (1-90). If > 0, overrides period to query the last N days.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc)
+    p = period.strip().lower()
+    if days and days > 0:
+        days = max(1, min(days, 90))
+        start = now - datetime.timedelta(days=days)
+        label = f"last_{days}d"
+        align = 3600 if days <= 2 else 86400
+    elif p == "24h":
+        start = now - datetime.timedelta(hours=24)
+        label = "last_24h"
+        align = 3600
+    elif p == "7d":
+        start = now - datetime.timedelta(days=7)
+        label = "last_7d"
+        align = 86400
+    elif p == "30d":
+        start = now - datetime.timedelta(days=30)
+        label = "last_30d"
+        align = 86400
+    else:
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        label = "mtd_utc"
+        align = 86400
+
+    start_iso = start.isoformat().replace("+00:00", "Z")
+    end_iso = now.isoformat().replace("+00:00", "Z")
+
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            token = await _get_gcp_access_token(client)
+            headers = {"Authorization": f"Bearer {token}"}
+
+            inst_url = f"https://compute.googleapis.com/compute/v1/projects/{GCP_PROJECT}/aggregated/instances"
+            inst_task = client.get(inst_url, headers=headers)
+            sent_task = _query_monitoring_bytes(
+                client,
+                headers,
+                "compute.googleapis.com/instance/network/sent_bytes_count",
+                start_iso,
+                end_iso,
+                align,
+            )
+            recv_task = _query_monitoring_bytes(
+                client,
+                headers,
+                "compute.googleapis.com/instance/network/received_bytes_count",
+                start_iso,
+                end_iso,
+                align,
+            )
+            inst_resp, sent_map, recv_map = await asyncio.gather(inst_task, sent_task, recv_task)
+            inst_resp.raise_for_status()
+            inst_data = inst_resp.json()
+    except Exception as exc:
+        return json.dumps({"ok": False, "project": GCP_PROJECT, "error": str(exc)}, ensure_ascii=False, indent=2)
+
+    nodes: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    active_nodes: list[str] = []
+
+    for zone_key, zdata in (inst_data.get("items") or {}).items():
+        zone = zone_key.split("/")[-1]
+        for inst in zdata.get("instances") or []:
+            name = inst.get("name", "unknown")
+            seen_names.add(name)
+            status = inst.get("status", "UNKNOWN")
+            if status == "RUNNING":
+                active_nodes.append(name)
+            nat_ip = None
+            for ni in inst.get("networkInterfaces") or []:
+                for ac in ni.get("accessConfigs") or []:
+                    if ac.get("natIP"):
+                        nat_ip = ac["natIP"]
+            sent_b = sent_map.get(name, 0)
+            recv_b = recv_map.get(name, 0)
+            nodes.append(
+                {
+                    "name": name,
+                    "zone": zone,
+                    "status": status,
+                    "external_ip": nat_ip,
+                    "sent_gb": round(sent_b / (1024**3), 3),
+                    "received_gb": round(recv_b / (1024**3), 3),
+                    "total_gb": round((sent_b + recv_b) / (1024**3), 3),
+                }
+            )
+
+    # Include any deleted/unlisted instances that still had traffic in the window
+    for name in sorted((set(sent_map) | set(recv_map)) - seen_names):
+        sent_b = sent_map.get(name, 0)
+        recv_b = recv_map.get(name, 0)
+        nodes.append(
+            {
+                "name": name,
+                "zone": None,
+                "status": "DELETED_OR_OTHER",
+                "external_ip": None,
+                "sent_gb": round(sent_b / (1024**3), 3),
+                "received_gb": round(recv_b / (1024**3), 3),
+                "total_gb": round((sent_b + recv_b) / (1024**3), 3),
+            }
+        )
+
+    nodes.sort(key=lambda x: x["name"])
+    total_sent_gb = round(sum(sent_map.values()) / (1024**3), 3)
+    total_recv_gb = round(sum(recv_map.values()) / (1024**3), 3)
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "project": GCP_PROJECT,
+        "period": label,
+        "start_utc": start_iso,
+        "end_utc": end_iso,
+        "active_nodes": active_nodes,
+        "nodes": nodes,
+        "summary": {
+            "total_sent_gb": total_sent_gb,
+            "total_received_gb": total_recv_gb,
+            "total_gb": round(total_sent_gb + total_recv_gb, 3),
+            "note": "GCP 计费重点看 sent_gb（出站流量 Egress），入站通常免费。",
+        },
+    }
+    if len(active_nodes) > 1:
+        result["warning"] = f"当前有 {len(active_nodes)} 台节点同时处于 RUNNING 状态（{active_nodes}），注意单节点互斥规则以防超支！"
+
+    return json.dumps(result, ensure_ascii=False, indent=2)
 
 
 # ---------------------------------------------------------------------------
