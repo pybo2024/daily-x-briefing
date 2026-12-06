@@ -1,0 +1,54 @@
+name: Weekly Blogger X Archive to Drive
+
+on:
+  schedule:
+    # Every Sunday at 14:00 UTC = 22:00 Beijing Time
+    - cron: "0 14 * * 0"
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: "X handle without @"
+        required: false
+        default: "TingHu888"
+      start_date:
+        description: "Start date YYYY-MM-DD (optional, defaults to 6 days before end_date)"
+        required: false
+        default: ""
+      end_date:
+        description: "End date YYYY-MM-DD (optional, defaults to today BJT)"
+        required: false
+        default: ""
+
+jobs:
+  archive-blogger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch, summarize & archive weekly tweets to Google Drive
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+        run: |
+          python3 weekly/archive_blogger_weekly.py \
+            --handle "${{ github.event.inputs.handle || 'TingHu888' }}" \
+            --start-date "${{ github.event.inputs.start_date || '' }}" \
+            --end-date "${{ github.event.inputs.end_date || '' }}"
+
+      - name: Upload Markdown artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blogger-weekly-archive-${{ github.run_number }}
+          path: output/*.md
+          retention-days: 14

@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Fetch a blogger's weekly X posts via Apify, summarize with Gemini, and upload Markdown to Google Drive."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+ACTOR_ID = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest"
+DEFAULT_DRIVE_ROOT_ID = "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
+BJT = dt.timezone(dt.timedelta(hours=8))
+
+
+def parse_dt_bjt(s: str) -> dt.datetime:
+    return dt.datetime.strptime(s, "%a %b %d %H:%M:%S %z %Y").astimezone(BJT)
+
+
+def apify_search(token: str, terms: list[str], max_items: int = 60) -> list[dict]:
+    url = f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items?timeout=150"
+    payload = json.dumps({
+        "searchTerms": terms,
+        "maxItems": max_items,
+        "queryType": "Latest",
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=160) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_weekly_tweets(handle: str, start_date: dt.date, end_date: dt.date, apify_token: str) -> list[dict]:
+    """Fetch day-by-day so prolific accounts never hit the 50-item batch cap."""
+    seen: dict[str, dict] = {}
+    cur = start_date
+    while cur <= end_date:
+        nxt = cur + dt.timedelta(days=1)
+        q = f"from:{handle} since:{cur.isoformat()} until:{nxt.isoformat()} -filter:replies"
+        batch = apify_search(apify_token, [q], max_items=60)
+        for it in batch:
+            tid = str(it.get("id") or "")
+            if tid:
+                seen[tid] = it
+        cur = nxt
+
+    items = [
+        it for it in seen.values()
+        if start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
+    ]
+    items.sort(key=lambda x: parse_dt_bjt(x["createdAt"]))
+    return items
+
+
+def summarize_with_gemini(handle: str, start_date: dt.date, end_date: dt.date, items: list[dict]) -> str | None:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key or not items:
+        return None
+
+    corpus_lines = []
+    for it in items:
+        t = parse_dt_bjt(it["createdAt"]).strftime("%m-%d %H:%M")
+        likes = int(it.get("likeCount") or 0)
+        txt = (it.get("text") or "").strip().replace("\n", " ")
+        corpus_lines.append(f"[{t} | ❤️{likes}] {txt}")
+    corpus = "\n".join(corpus_lines)[:28000]
+
+    prompt = (
+        f"以下是 X 博主 @{handle} 在 {start_date.isoformat()} 至 {end_date.isoformat()}（北京时间）"
+        f"发布的全部 {len(items)} 条推文。请用简洁、客观、有信息密度的中文整理出“## 本周核心观点与交易复盘摘要”，"
+        f"按 3–5 个核心主题分点总结（每个主题 2–3 条要点），保留具体价格点位、标的符号与交易纪律细节，"
+        f"不要虚构原文未提及的内容，直接输出 Markdown：\n\n{corpus}"
+    )
+
+    model = os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-2.5-flash")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    body = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2048},
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        if not text.startswith("## "):
+            text = "## 本周核心观点与交易复盘摘要\n\n" + text
+        return text
+    except Exception as exc:
+        print(f"[Archive] Gemini summary skipped ({exc})")
+        return None
+
+
+def render_markdown(
+    handle: str,
+    start_date: dt.date,
+    end_date: dt.date,
+    items: list[dict],
+    summary: str | None = None,
+) -> str:
+    by_day: dict[str, list[dict]] = defaultdict(list)
+    for it in items:
+        by_day[parse_dt_bjt(it["createdAt"]).strftime("%Y-%m-%d")].append(it)
+
+    total_likes = sum(int(it.get("likeCount") or 0) for it in items)
+    total_views = sum(int(it.get("viewCount") or 0) for it in items)
+    top10 = sorted(items, key=lambda x: int(x.get("likeCount") or 0), reverse=True)[:10]
+
+    lines = [
+        f"# @{handle} 周度发言整理（{start_date.isoformat()} 至 {end_date.isoformat()}）",
+        "",
+        f"- **统计周期**：{start_date.isoformat()} – {end_date.isoformat()}（北京时间，不含回复帖）",
+        f"- **收录推文数**：{len(items)} 条",
+        f"- **总点赞 / 总浏览**：❤️ {total_likes:,} / 👁️ {total_views:,}",
+        f"- **每日分布**：" + (" | ".join(f"{d}（{len(by_day[d])}条）" for d in sorted(by_day)) or "无"),
+        "",
+    ]
+
+    if summary:
+        lines.extend([summary.strip(), ""])
+
+    lines.extend(["## 本周高赞 Top 10", ""])
+    for idx, it in enumerate(top10, 1):
+        t = parse_dt_bjt(it["createdAt"]).strftime("%m-%d %H:%M")
+        likes = int(it.get("likeCount") or 0)
+        views = int(it.get("viewCount") or 0)
+        url = it.get("url") or it.get("twitterUrl") or ""
+        txt = (it.get("text") or "").strip().replace("\n", "\n> ")
+        lines.append(f"### {idx}. [{t}] ❤️ {likes} · 👁️ {views:,}")
+        lines.append(f"> {txt}")
+        if url:
+            lines.append(f"- 原推：{url}")
+        lines.append("")
+
+    lines.extend(["---", "", "## 每日完整发言归档", ""])
+    for day in sorted(by_day):
+        posts = by_day[day]
+        lines.append(f"### {day}（共 {len(posts)} 条）")
+        lines.append("")
+        for i, it in enumerate(posts, 1):
+            t = parse_dt_bjt(it["createdAt"]).strftime("%H:%M")
+            likes = int(it.get("likeCount") or 0)
+            views = int(it.get("viewCount") or 0)
+            url = it.get("url") or it.get("twitterUrl") or ""
+            txt = (it.get("text") or "").strip()
+            lines.append(f"#### {i}. {t}（❤️ {likes} · 👁️ {views:,}）")
+            lines.append("")
+            lines.append(txt)
+            if url:
+                lines.append("")
+                lines.append(f"链接：{url}")
+            lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def refresh_drive_access_token() -> str:
+    data = urllib.parse.urlencode({
+        "client_id": os.environ["GDRIVE_CLIENT_ID"],
+        "client_secret": os.environ["GDRIVE_CLIENT_SECRET"],
+        "refresh_token": os.environ["GDRIVE_REFRESH_TOKEN"],
+        "grant_type": "refresh_token",
+    }).encode("utf-8")
+    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=data, method="POST")
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))["access_token"]
+
+
+def drive_ensure_folder(access_token: str, parent_id: str, name: str) -> str:
+    q = urllib.parse.quote(
+        f"'{parent_id}' in parents and name = '{name}' and "
+        "mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    )
+    req = urllib.request.Request(
+        f"https://www.googleapis.com/drive/v3/files?q={q}&fields=files(id,name)",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        files = json.loads(resp.read().decode("utf-8")).get("files", [])
+    if files:
+        return files[0]["id"]
+
+    meta = json.dumps({
+        "name": name,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": [parent_id],
+    }).encode("utf-8")
+    req2 = urllib.request.Request(
+        "https://www.googleapis.com/drive/v3/files?fields=id",
+        data=meta,
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req2, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))["id"]
+
+
+def drive_upload_or_update(access_token: str, folder_id: str, file_path: Path) -> str:
+    fname = file_path.name
+    content = file_path.read_bytes()
+    q = urllib.parse.quote(f"'{folder_id}' in parents and name = '{fname}' and trashed = false")
+    req = urllib.request.Request(
+        f"https://www.googleapis.com/drive/v3/files?q={q}&fields=files(id,name)",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        files = json.loads(resp.read().decode("utf-8")).get("files", [])
+
+    if files:
+        file_id = files[0]["id"]
+        upd = urllib.request.Request(
+            f"https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media",
+            data=content,
+            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "text/markdown; charset=utf-8"},
+            method="PATCH",
+        )
+        with urllib.request.urlopen(upd, timeout=30) as resp:
+            resp.read()
+        return f"updated:{file_id}"
+
+    boundary = "----BloggerWeeklyArchiveBoundary"
+    meta = json.dumps({"name": fname, "parents": [folder_id]}).encode("utf-8")
+    body = (
+        f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
+        + meta
+        + f"\r\n--{boundary}\r\nContent-Type: text/markdown; charset=utf-8\r\n\r\n".encode("utf-8")
+        + content
+        + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    )
+    cre = urllib.request.Request(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": f"multipart/related; boundary={boundary}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(cre, timeout=30) as resp:
+        file_id = json.loads(resp.read().decode("utf-8"))["id"]
+    return f"created:{file_id}"
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--handle", default="TingHu888")
+    p.add_argument("--start-date", default="", help="YYYY-MM-DD (default: 6 days before end-date)")
+    p.add_argument("--end-date", default="", help="YYYY-MM-DD (default: today BJT)")
+    p.add_argument("--folder-name", default="", help="Drive subfolder under 美股发推/ (default: <handle>周报)")
+    args = p.parse_args()
+
+    handle = args.handle.strip().lstrip("@")
+    today_bjt = dt.datetime.now(BJT).date()
+    end_date = dt.date.fromisoformat(args.end_date) if args.end_date.strip() else today_bjt
+    start_date = dt.date.fromisoformat(args.start_date) if args.start_date.strip() else (end_date - dt.timedelta(days=6))
+    folder_name = args.folder_name.strip() or f"{handle}周报"
+
+    apify_token = os.environ["APIFY_TOKEN"].strip()
+    items = fetch_weekly_tweets(handle, start_date, end_date, apify_token)
+    print(f"[Archive] Fetched {len(items)} tweets for @{handle} ({start_date} .. {end_date})")
+
+    summary = summarize_with_gemini(handle, start_date, end_date, items)
+    md = render_markdown(handle, start_date, end_date, items, summary=summary)
+
+    out_dir = Path("output")
+    out_dir.mkdir(exist_ok=True)
+    out_path = out_dir / f"{handle}_周报_{start_date.isoformat()}_to_{end_date.isoformat()}.md"
+    out_path.write_text(md, encoding="utf-8")
+    print(f"[Archive] Wrote {out_path} ({len(md)} bytes)")
+
+    access_token = refresh_drive_access_token()
+    root_id = os.environ.get("GDRIVE_ROOT_FOLDER_ID", DEFAULT_DRIVE_ROOT_ID).strip() or DEFAULT_DRIVE_ROOT_ID
+    folder_id = drive_ensure_folder(access_token, root_id, folder_name)
+    status = drive_upload_or_update(access_token, folder_id, out_path)
+    print(f"[Archive] Google Drive {folder_name}/ ({folder_id}) -> {out_path.name} ({status})")
+
+
+if __name__ == "__main__":
+    main()
