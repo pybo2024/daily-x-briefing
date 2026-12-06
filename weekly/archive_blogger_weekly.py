@@ -79,23 +79,28 @@ def summarize_with_gemini(handle: str, start_date: dt.date, end_date: dt.date, i
         f"不要虚构原文未提及的内容，直接输出 Markdown：\n\n{corpus}"
     )
 
-    model = os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-2.5-flash")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    models = [
+        m.strip()
+        for m in [os.environ.get("GEMINI_SUMMARY_MODEL", ""), "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+        if m.strip()
+    ]
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2048},
     }).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        if not text.startswith("## "):
-            text = "## 本周核心观点与交易复盘摘要\n\n" + text
-        return text
-    except Exception as exc:
-        print(f"[Archive] Gemini summary skipped ({exc})")
-        return None
+    for model in dict.fromkeys(models):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if not text.startswith("## "):
+                text = "## 本周核心观点与交易复盘摘要\n\n" + text
+            return text
+        except Exception as exc:
+            print(f"[Archive] Gemini summary failed on {model} ({exc})")
+    return None
 
 
 def render_markdown(
