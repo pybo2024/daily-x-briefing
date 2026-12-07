@@ -6,6 +6,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import time
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -20,21 +21,29 @@ def parse_dt_bjt(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%a %b %d %H:%M:%S %z %Y").astimezone(BJT)
 
 
-def apify_search(token: str, terms: list[str], max_items: int = 50) -> list[dict]:
+def apify_search(token: str, terms: list[str], max_items: int = 50, retries: int = 3) -> list[dict]:
     url = f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items?timeout=150"
     payload = json.dumps({
         "searchTerms": terms,
         "maxItems": min(max_items, 50),
         "queryType": "Latest",
     }).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=160) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    for attempt in range(retries):
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=160) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        if rows:
+            return rows
+        if attempt + 1 < retries:
+            wait_s = 5 * (attempt + 1)
+            print(f"[Archive] Empty Apify batch (likely FREE_QUEUE_BUSY_SKIP), retrying in {wait_s}s...")
+            time.sleep(wait_s)
+    return []
 
 
 def fetch_weekly_tweets(handle: str, start_date: dt.date, end_date: dt.date, apify_token: str) -> list[dict]:
