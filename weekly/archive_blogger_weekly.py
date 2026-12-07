@@ -20,11 +20,11 @@ def parse_dt_bjt(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%a %b %d %H:%M:%S %z %Y").astimezone(BJT)
 
 
-def apify_search(token: str, terms: list[str], max_items: int = 60) -> list[dict]:
+def apify_search(token: str, terms: list[str], max_items: int = 50) -> list[dict]:
     url = f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items?timeout=150"
     payload = json.dumps({
         "searchTerms": terms,
-        "maxItems": max_items,
+        "maxItems": min(max_items, 50),
         "queryType": "Latest",
     }).encode("utf-8")
     req = urllib.request.Request(
@@ -44,7 +44,7 @@ def fetch_weekly_tweets(handle: str, start_date: dt.date, end_date: dt.date, api
     while cur <= end_date:
         nxt = cur + dt.timedelta(days=1)
         q = f"from:{handle} since:{cur.isoformat()} until:{nxt.isoformat()} -filter:replies"
-        batch = apify_search(apify_token, [q], max_items=60)
+        batch = apify_search(apify_token, [q], max_items=50)
         for it in batch:
             tid = str(it.get("id") or "")
             if tid:
