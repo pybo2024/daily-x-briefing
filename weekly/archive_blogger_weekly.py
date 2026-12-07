@@ -417,7 +417,20 @@ def main() -> None:
 
     apify_token = os.environ["APIFY_TOKEN"].strip()
     items = fetch_weekly_tweets(handle, start_date, end_date, apify_token)
+    if not items:
+        print(f"[Archive] Day-by-day returned 0 tweets for @{handle}, retrying single-range query...")
+        nxt_end = end_date + dt.timedelta(days=1)
+        q = f"from:{handle} since:{start_date.isoformat()} until:{nxt_end.isoformat()} -filter:replies"
+        batch = apify_search(apify_token, [q], max_items=100)
+        items = [
+            it for it in batch
+            if it.get("createdAt") and start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
+        ]
+        items.sort(key=lambda x: parse_dt_bjt(x["createdAt"]))
     print(f"[Archive] Fetched {len(items)} tweets for @{handle} ({start_date} .. {end_date})")
+    if not items:
+        print(f"[Archive] Skipping Drive upload for @{handle} to avoid overwriting existing archive with 0 tweets.")
+        return
 
     access_token = refresh_drive_access_token()
     root_id = os.environ.get("GDRIVE_ROOT_FOLDER_ID", DEFAULT_DRIVE_ROOT_ID).strip() or DEFAULT_DRIVE_ROOT_ID
