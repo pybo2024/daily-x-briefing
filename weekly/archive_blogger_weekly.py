@@ -272,8 +272,13 @@ def render_markdown(
         txt = (it.get("text") or "").strip().replace("\n", "\n> ")
         lines.append(f"### {idx}. [{t}] ❤️ {likes} · 👁️ {views:,}")
         lines.append(f"> {txt}")
-        for img_i, (fname, flink) in enumerate(tweet_images.get(tid, []), 1):
-            lines.append(f"- 配图 {img_i}：[{fname}]({flink})")
+        imgs = tweet_images.get(tid, [])
+        if imgs:
+            lines.append("")
+            for img_i, (fname, flink) in enumerate(imgs, 1):
+                if img_folder_name:
+                    lines.append(f"![配图 {img_i}]({img_folder_name}/{fname})")
+                lines.append(f"- 云盘原图 {img_i}：[{fname}]({flink})")
         if url:
             lines.append(f"- 原推：{url}")
         lines.append("")
@@ -297,7 +302,9 @@ def render_markdown(
             if imgs:
                 lines.append("")
                 for img_i, (fname, flink) in enumerate(imgs, 1):
-                    lines.append(f"- 配图 {img_i}：[{fname}]({flink})")
+                    if img_folder_name:
+                        lines.append(f"![配图 {img_i}]({img_folder_name}/{fname})")
+                    lines.append(f"- 云盘原图 {img_i}：[{fname}]({flink})")
             if url:
                 lines.append("")
                 lines.append(f"链接：{url}")
