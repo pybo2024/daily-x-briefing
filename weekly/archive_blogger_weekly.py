@@ -103,19 +103,139 @@ def summarize_with_gemini(handle: str, start_date: dt.date, end_date: dt.date, i
     return None
 
 
+def extract_media_urls(item: dict) -> list[tuple[str, str]]:
+    """Return list of (media_type, media_url_https) attached to a tweet."""
+    ext = item.get("extendedEntities") or {}
+    ent = item.get("entities") or {}
+    raw = ext.get("media") or ent.get("media") or []
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in raw:
+        if not isinstance(m, dict):
+            continue
+        url = (m.get("media_url_https") or m.get("media_url") or "").strip()
+        if url and url not in seen:
+            seen.add(url)
+            out.append((str(m.get("type") or "photo"), url))
+    return out
+
+
+def drive_list_folder_files(access_token: str, folder_id: str) -> dict[str, str]:
+    """Return {filename: file_id} for all non-trashed files in a Drive folder."""
+    existing: dict[str, str] = {}
+    page_token = ""
+    while True:
+        q = urllib.parse.quote(f"'{folder_id}' in parents and trashed = false")
+        url = (
+            f"https://www.googleapis.com/drive/v3/files?q={q}"
+            f"&pageSize=1000&fields=nextPageToken,files(id,name)"
+        )
+        if page_token:
+            url += f"&pageToken={urllib.parse.quote(page_token)}"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {access_token}"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for f in data.get("files", []):
+            existing[f["name"]] = f["id"]
+        page_token = data.get("nextPageToken") or ""
+        if not page_token:
+            break
+    return existing
+
+
+def sync_tweet_images_to_drive(
+    access_token: str,
+    parent_folder_id: str,
+    start_date: dt.date,
+    end_date: dt.date,
+    items: list[dict],
+) -> tuple[str | None, dict[str, list[tuple[str, str]]]]:
+    """Download attached tweet photos and upload to images_START_to_END/ subfolder.
+
+    Returns (images_folder_id, {tweet_id: [(filename, drive_view_url), ...]}).
+    """
+    media_entries: list[tuple[str, str, str, str]] = []
+    for it in items:
+        tid = str(it.get("id") or "")
+        if not tid:
+            continue
+        medias = extract_media_urls(it)
+        if not medias:
+            continue
+        stamp = parse_dt_bjt(it["createdAt"]).strftime("%Y-%m-%d_%H%M")
+        for idx, (_mtype, murl) in enumerate(medias, 1):
+            parsed = urllib.parse.urlparse(murl)
+            ext = Path(parsed.path).suffix.lower()
+            if ext not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+                ext = ".jpg"
+            fname = f"{stamp}_{tid}_{idx}{ext}"
+            media_entries.append((tid, fname, murl, ext))
+
+    if not media_entries:
+        return None, {}
+
+    img_folder_name = f"images_{start_date.isoformat()}_to_{end_date.isoformat()}"
+    img_folder_id = drive_ensure_folder(access_token, parent_folder_id, img_folder_name)
+    existing = drive_list_folder_files(access_token, img_folder_id)
+
+    mime_map = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }
+    tweet_images: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    uploaded = 0
+    reused = 0
+    for tid, fname, murl, ext in media_entries:
+        if fname in existing:
+            fid = existing[fname]
+            tweet_images[tid].append((fname, f"https://drive.google.com/file/d/{fid}/view"))
+            reused += 1
+            continue
+        try:
+            dl_req = urllib.request.Request(murl, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(dl_req, timeout=25) as resp:
+                img_bytes = resp.read()
+            fid = drive_upload_bytes(
+                access_token,
+                img_folder_id,
+                fname,
+                img_bytes,
+                mime_type=mime_map.get(ext, "image/jpeg"),
+                existing_file_id=None,
+            )
+            existing[fname] = fid
+            tweet_images[tid].append((fname, f"https://drive.google.com/file/d/{fid}/view"))
+            uploaded += 1
+        except Exception as exc:
+            print(f"[Archive] Failed to archive image {fname} ({murl}): {exc}")
+
+    print(
+        f"[Archive] Images in {img_folder_name}/ ({img_folder_id}): "
+        f"{uploaded} uploaded, {reused} existing"
+    )
+    return img_folder_id, dict(tweet_images)
+
+
 def render_markdown(
     handle: str,
     start_date: dt.date,
     end_date: dt.date,
     items: list[dict],
     summary: str | None = None,
+    tweet_images: dict[str, list[tuple[str, str]]] | None = None,
+    img_folder_name: str | None = None,
 ) -> str:
+    tweet_images = tweet_images or {}
     by_day: dict[str, list[dict]] = defaultdict(list)
     for it in items:
         by_day[parse_dt_bjt(it["createdAt"]).strftime("%Y-%m-%d")].append(it)
 
     total_likes = sum(int(it.get("likeCount") or 0) for it in items)
     total_views = sum(int(it.get("viewCount") or 0) for it in items)
+    total_images = sum(len(v) for v in tweet_images.values())
     top10 = sorted(items, key=lambda x: int(x.get("likeCount") or 0), reverse=True)[:10]
 
     lines = [
@@ -125,14 +245,17 @@ def render_markdown(
         f"- **收录推文数**：{len(items)} 条",
         f"- **总点赞 / 总浏览**：❤️ {total_likes:,} / 👁️ {total_views:,}",
         f"- **每日分布**：" + (" | ".join(f"{d}（{len(by_day[d])}条）" for d in sorted(by_day)) or "无"),
-        "",
     ]
+    if total_images > 0 and img_folder_name:
+        lines.append(f"- **已归档配图**：{total_images} 张（保存在同目录 `{img_folder_name}/` 文件夹）")
+    lines.append("")
 
     if summary:
         lines.extend([summary.strip(), ""])
 
     lines.extend(["## 本周高赞 Top 10", ""])
     for idx, it in enumerate(top10, 1):
+        tid = str(it.get("id") or "")
         t = parse_dt_bjt(it["createdAt"]).strftime("%m-%d %H:%M")
         likes = int(it.get("likeCount") or 0)
         views = int(it.get("viewCount") or 0)
@@ -140,6 +263,8 @@ def render_markdown(
         txt = (it.get("text") or "").strip().replace("\n", "\n> ")
         lines.append(f"### {idx}. [{t}] ❤️ {likes} · 👁️ {views:,}")
         lines.append(f"> {txt}")
+        for img_i, (fname, flink) in enumerate(tweet_images.get(tid, []), 1):
+            lines.append(f"- 配图 {img_i}：[{fname}]({flink})")
         if url:
             lines.append(f"- 原推：{url}")
         lines.append("")
@@ -150,6 +275,7 @@ def render_markdown(
         lines.append(f"### {day}（共 {len(posts)} 条）")
         lines.append("")
         for i, it in enumerate(posts, 1):
+            tid = str(it.get("id") or "")
             t = parse_dt_bjt(it["createdAt"]).strftime("%H:%M")
             likes = int(it.get("likeCount") or 0)
             views = int(it.get("viewCount") or 0)
@@ -158,6 +284,11 @@ def render_markdown(
             lines.append(f"#### {i}. {t}（❤️ {likes} · 👁️ {views:,}）")
             lines.append("")
             lines.append(txt)
+            imgs = tweet_images.get(tid, [])
+            if imgs:
+                lines.append("")
+                for img_i, (fname, flink) in enumerate(imgs, 1):
+                    lines.append(f"- 配图 {img_i}：[{fname}]({flink})")
             if url:
                 lines.append("")
                 lines.append(f"链接：{url}")
@@ -207,35 +338,31 @@ def drive_ensure_folder(access_token: str, parent_id: str, name: str) -> str:
         return json.loads(resp.read().decode("utf-8"))["id"]
 
 
-def drive_upload_or_update(access_token: str, folder_id: str, file_path: Path) -> str:
-    fname = file_path.name
-    content = file_path.read_bytes()
-    q = urllib.parse.quote(f"'{folder_id}' in parents and name = '{fname}' and trashed = false")
-    req = urllib.request.Request(
-        f"https://www.googleapis.com/drive/v3/files?q={q}&fields=files(id,name)",
-        headers={"Authorization": f"Bearer {access_token}"},
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        files = json.loads(resp.read().decode("utf-8")).get("files", [])
-
-    if files:
-        file_id = files[0]["id"]
+def drive_upload_bytes(
+    access_token: str,
+    folder_id: str,
+    fname: str,
+    content: bytes,
+    mime_type: str,
+    existing_file_id: str | None = None,
+) -> str:
+    if existing_file_id:
         upd = urllib.request.Request(
-            f"https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media",
+            f"https://www.googleapis.com/upload/drive/v3/files/{existing_file_id}?uploadType=media",
             data=content,
-            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "text/markdown; charset=utf-8"},
+            headers={"Authorization": f"Bearer {access_token}", "Content-Type": mime_type},
             method="PATCH",
         )
         with urllib.request.urlopen(upd, timeout=30) as resp:
             resp.read()
-        return f"updated:{file_id}"
+        return existing_file_id
 
     boundary = "----BloggerWeeklyArchiveBoundary"
     meta = json.dumps({"name": fname, "parents": [folder_id]}).encode("utf-8")
     body = (
         f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
         + meta
-        + f"\r\n--{boundary}\r\nContent-Type: text/markdown; charset=utf-8\r\n\r\n".encode("utf-8")
+        + f"\r\n--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n".encode("utf-8")
         + content
         + f"\r\n--{boundary}--\r\n".encode("utf-8")
     )
@@ -249,8 +376,29 @@ def drive_upload_or_update(access_token: str, folder_id: str, file_path: Path) -
         method="POST",
     )
     with urllib.request.urlopen(cre, timeout=30) as resp:
-        file_id = json.loads(resp.read().decode("utf-8"))["id"]
-    return f"created:{file_id}"
+        return json.loads(resp.read().decode("utf-8"))["id"]
+
+
+def drive_upload_or_update(access_token: str, folder_id: str, file_path: Path) -> str:
+    fname = file_path.name
+    content = file_path.read_bytes()
+    q = urllib.parse.quote(f"'{folder_id}' in parents and name = '{fname}' and trashed = false")
+    req = urllib.request.Request(
+        f"https://www.googleapis.com/drive/v3/files?q={q}&fields=files(id,name)",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        files = json.loads(resp.read().decode("utf-8")).get("files", [])
+
+    if files:
+        fid = drive_upload_bytes(
+            access_token, folder_id, fname, content, "text/markdown; charset=utf-8", existing_file_id=files[0]["id"]
+        )
+        return f"updated:{fid}"
+    fid = drive_upload_bytes(
+        access_token, folder_id, fname, content, "text/markdown; charset=utf-8", existing_file_id=None
+    )
+    return f"created:{fid}"
 
 
 def main() -> None:
@@ -271,8 +419,25 @@ def main() -> None:
     items = fetch_weekly_tweets(handle, start_date, end_date, apify_token)
     print(f"[Archive] Fetched {len(items)} tweets for @{handle} ({start_date} .. {end_date})")
 
+    access_token = refresh_drive_access_token()
+    root_id = os.environ.get("GDRIVE_ROOT_FOLDER_ID", DEFAULT_DRIVE_ROOT_ID).strip() or DEFAULT_DRIVE_ROOT_ID
+    folder_id = drive_ensure_folder(access_token, root_id, folder_name)
+
+    img_folder_name = f"images_{start_date.isoformat()}_to_{end_date.isoformat()}"
+    _img_fid, tweet_images = sync_tweet_images_to_drive(
+        access_token, folder_id, start_date, end_date, items
+    )
+
     summary = summarize_with_gemini(handle, start_date, end_date, items)
-    md = render_markdown(handle, start_date, end_date, items, summary=summary)
+    md = render_markdown(
+        handle,
+        start_date,
+        end_date,
+        items,
+        summary=summary,
+        tweet_images=tweet_images,
+        img_folder_name=img_folder_name,
+    )
 
     out_dir = Path("output")
     out_dir.mkdir(exist_ok=True)
@@ -280,9 +445,6 @@ def main() -> None:
     out_path.write_text(md, encoding="utf-8")
     print(f"[Archive] Wrote {out_path} ({len(md)} bytes)")
 
-    access_token = refresh_drive_access_token()
-    root_id = os.environ.get("GDRIVE_ROOT_FOLDER_ID", DEFAULT_DRIVE_ROOT_ID).strip() or DEFAULT_DRIVE_ROOT_ID
-    folder_id = drive_ensure_folder(access_token, root_id, folder_name)
     status = drive_upload_or_update(access_token, folder_id, out_path)
     print(f"[Archive] Google Drive {folder_name}/ ({folder_id}) -> {out_path.name} ({status})")
 
