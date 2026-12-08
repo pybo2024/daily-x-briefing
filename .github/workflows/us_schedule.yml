@@ -1,0 +1,87 @@
+name: US Market Schedule & Earnings Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Schedule mode (auto: Mon-Fri daily, Sun weekly, Sat skip)"
+        type: choice
+        options:
+          - auto
+          - daily
+          - weekly
+        default: auto
+      date:
+        description: "Optional Beijing date override (YYYY-MM-DD)"
+        required: false
+        default: ""
+      watermark:
+        description: "Optional X @handle watermark (auto-detected from X API if empty)"
+        required: false
+        default: ""
+      upload_drive:
+        description: "Upload PNG & draft Markdown to Google Drive 美股发推/数据财报前瞻/YYYY-MM-DD/"
+        type: boolean
+        required: false
+        default: true
+  # Triggered via external cron (cron-job.org) at 08:00 Asia/Shanghai on Sun-Fri
+  # calling workflow_dispatch with mode=auto. Non-trading weekdays are skipped automatically.
+
+jobs:
+  us-schedule:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Chinese fonts for clean rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install Python dependencies & Chromium
+        run: |
+          uv sync
+          uv run playwright install chromium
+          uv run playwright install-deps chromium
+
+      - name: Fetch US macro/earnings schedule, render 16:9 card & upload to Google Drive
+        env:
+          TZ: Asia/Shanghai
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+        run: |
+          ARGS=(--mode "${{ github.event.inputs.mode || 'auto' }}")
+          if [ -n "${{ github.event.inputs.date }}" ]; then
+            ARGS+=(--date "${{ github.event.inputs.date }}")
+          fi
+          if [ -n "${{ github.event.inputs.watermark }}" ]; then
+            ARGS+=(--watermark "${{ github.event.inputs.watermark }}")
+          fi
+          if [ "${{ github.event.inputs.upload_drive }}" = "false" ]; then
+            ARGS+=(--no-drive)
+          fi
+          uv run python us_schedule.py "${ARGS[@]}"
+
+      - name: Upload schedule PNG & draft Markdown artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: us-schedule-${{ github.run_number }}
+          path: |
+            output/*_us_schedule.png
+            output/*_us_schedule.md
+            output/*_next_week_preview.png
+            output/*_next_week_preview.md
+          if-no-files-found: ignore
+          retention-days: 14
