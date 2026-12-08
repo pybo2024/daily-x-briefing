@@ -8,6 +8,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,32 @@ PREMARKET_AI: list[tuple[str, str]] = [
     ("SMCI", "超微电脑"),
     ("VRT", "Vertiv"),
     ("APP", "AppLovin"),
+]
+
+# Background AI software, cybersecurity & infra scanner pool (not rendered on card;
+# surfaced to mover news & Gemini prompt whenever abs(change_pct) >= threshold).
+SCANNER_MOVE_THRESHOLD_PCT = 3.0
+
+AI_SCANNER_POOL: list[tuple[str, str]] = [
+    # AI Cybersecurity
+    ("CRWD", "CrowdStrike"),
+    ("FTNT", "Fortinet"),
+    ("PANW", "Palo Alto"),
+    ("ZS", "Zscaler"),
+    ("NET", "Cloudflare"),
+    # AI Software & Apps
+    ("PLTR", "Palantir"),
+    ("APP", "AppLovin"),
+    ("ORCL", "甲骨文"),
+    ("NOW", "ServiceNow"),
+    ("SNOW", "Snowflake"),
+    # AI Infra, Networking & Power
+    ("ANET", "Arista"),
+    ("VRT", "Vertiv"),
+    ("VST", "Vistra"),
+    ("CEG", "Constellation"),
+    ("ARM", "Arm"),
+    ("SMCI", "超微电脑"),
 ]
 
 WATCHLIST: dict[str, list[tuple[str, str]]] = {
@@ -231,12 +258,48 @@ def fetch_all_quotes(*, premarket: bool = False) -> dict[str, list[dict[str, Any
     return result
 
 
-def fetch_mover_news(quotes: dict[str, list[dict[str, Any]]], top_n: int = 4) -> list[dict[str, str]]:
-    """Fetch recent Yahoo news for the biggest movers in Mag 7, Semis, AI, and Crypto."""
+def fetch_scanner_movers(
+    quotes: dict[str, list[dict[str, Any]]],
+    *,
+    premarket: bool = False,
+    threshold_pct: float = SCANNER_MOVE_THRESHOLD_PCT,
+    max_items: int = 5,
+) -> list[dict[str, Any]]:
+    """Scan AI software/cybersecurity/infra pool in background and return notable movers."""
+    existing_symbols = {
+        q["symbol"]
+        for items in quotes.values()
+        for q in items
+        if isinstance(q, dict) and q.get("symbol")
+    }
+    to_scan = [(sym, name) for sym, name in AI_SCANNER_POOL if sym not in existing_symbols]
+    if not to_scan:
+        return []
+
+    def _fetch_one(pair: tuple[str, str]) -> dict[str, Any]:
+        sym, name = pair
+        return _fetch_single_quote(sym, name, premarket=premarket, include_sparkline=False)
+
+    scanned: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for q in pool.map(_fetch_one, to_scan):
+            chg = q.get("change_pct")
+            if chg is not None and abs(chg) >= threshold_pct:
+                scanned.append(q)
+
+    scanned.sort(key=lambda x: abs(x["change_pct"]), reverse=True)
+    return scanned[:max_items]
+
+
+def fetch_mover_news(quotes: dict[str, list[dict[str, Any]]], top_n: int = 5) -> list[dict[str, str]]:
+    """Fetch recent Yahoo news for the biggest movers in Mag 7, Semis, AI, Crypto, and Scanner."""
     candidates: list[dict[str, Any]] = []
-    for sector in ("mag7", "semis", "ai", "crypto"):
+    seen: set[str] = set()
+    for sector in ("mag7", "semis", "ai", "crypto", "scanner_movers"):
         for q in quotes.get(sector, []):
-            if q.get("change_pct") is not None and q["symbol"] not in ("SOXX", "BTC-USD"):
+            sym = q.get("symbol")
+            if sym and sym not in seen and q.get("change_pct") is not None and sym not in ("SOXX", "BTC-USD"):
+                seen.add(sym)
                 candidates.append(q)
 
     candidates.sort(key=lambda x: abs(x["change_pct"]), reverse=True)
@@ -271,6 +334,7 @@ def _format_quotes_for_prompt(quotes: dict[str, list[dict[str, Any]]]) -> str:
         "semis": "半导体",
         "ai": "AI概念股",
         "crypto": "加密概念",
+        "scanner_movers": f"AI软件/网安/基建异动(≥{SCANNER_MOVE_THRESHOLD_PCT:g}%)",
     }
     for key, label in sector_names.items():
         parts = []
@@ -303,10 +367,10 @@ def _summarize_market_with_gemini(
     ) or "暂无"
 
     session_focus = {
-        "premarket": "聚焦：三大股指期货盘前定调 + Mag 7 科技巨头盘前强弱与新闻催化 + AI 算力/应用股（NVDA/AVGO/AMD/PLTR/ORCL/ARM/SMCI/VRT）盘前异动及今日开盘看点。",
-        "open": "聚焦：三大指数开盘定调 + 盘前核心催化（宏观/财报/情绪） + 半导体与加密板块开盘强弱。",
-        "intraday": "聚焦：盘中走势变化 + 领涨/领跌龙头及异动原因 + 半导体与加密概念资金风向。",
-        "close": "聚焦：收盘涨跌格局 + 全天核心主线复盘 + 半导体/加密板块表现及盘后看点。",
+        "premarket": "聚焦：三大股指期货盘前定调 + Mag 7 科技巨头盘前强弱与新闻催化 + AI 算力/应用/网安股（NVDA/AVGO/AMD/PLTR/ORCL/CRWD/FTNT/VRT 等）盘前异动及今日开盘看点。",
+        "open": "聚焦：三大指数开盘定调 + 盘前核心催化（宏观/财报/情绪） + 半导体/AI软件网安强势异动股与加密板块开盘强弱。",
+        "intraday": "聚焦：盘中走势变化 + 领涨/领跌龙头及异动原因（含 AI 软件/网安/基建大幅异动股） + 半导体与加密概念资金风向。",
+        "close": "聚焦：收盘涨跌格局 + 全天核心主线复盘（含 AI 软件/网安/基建领涨领跌股） + 半导体/加密板块表现及盘后看点。",
     }.get(session, "")
 
     if session == "premarket":
@@ -315,7 +379,7 @@ def _summarize_market_with_gemini(
    - 第3条 label 为 "AI 概念股" """
     else:
         bullet_spec = """   - 第1条 label 为 "大盘风向"
-   - 第2条 label 为 "半导体·AI"
+   - 第2条 label 为 "半导体·AI"（若[AI软件/网安/基建异动]出现显著领涨/领跌股如 CRWD/FTNT/PLTR 等，请一并点名）
    - 第3条 label 为 "加密概念" """
 
     prompt = f"""你是一位风格犀利、数据驱动的美股财经 X 博主。现在是美东时间 {et_now.strftime('%Y-%m-%d %H:%M')}（{session_cn}）。
@@ -469,7 +533,12 @@ def build_market_snapshot(session: str = "auto", output_path: Path | None = None
     is_premarket = resolved_session == "premarket"
     print(f"[Market] Fetching quotes for ET {et_now.strftime('%Y-%m-%d %H:%M')} ({resolved_session})...")
     quotes = fetch_all_quotes(premarket=is_premarket)
-    mover_news = fetch_mover_news(quotes, top_n=3)
+    scanner_movers = fetch_scanner_movers(quotes, premarket=is_premarket)
+    if scanner_movers:
+        quotes["scanner_movers"] = scanner_movers
+        mover_str = ", ".join(f"{q['display_symbol']} {q['change_pct']:+.2f}%" for q in scanner_movers)
+        print(f"[Market] AI scanner movers (>={SCANNER_MOVE_THRESHOLD_PCT:g}%): {mover_str}")
+    mover_news = fetch_mover_news(quotes, top_n=5)
 
     rss_items = [
         it for it in fetch_rss_items(limit_per_feed=4) if it.get("category") == "美股财经"
