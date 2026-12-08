@@ -11,6 +11,7 @@
 - **跟踪标的**：
   - **开盘 / 盘中 / 收盘**：三大指数 + VIX（`^GSPC`, `^IXIC`, `^DJI`, `^VIX`）、**Mag 7**（`NVDA`, `AAPL`, `MSFT`, `AMZN`, `GOOGL`, `META`, `TSLA`）、**半导体**（`SOXX`, `AVGO`, `AMD`, `TSM`, `MU`, `ASML`, `INTC`）、**加密概念 & BTC**（`BTC-USD`, `MSTR`, `COIN`, `MARA`, `RIOT`, `HOOD`）。
   - **盘前速览（`premarket`）**：顶部切换为股指期货 + 原油（`ES=F`, `NQ=F`, `YM=F`, `CL=F`），个股优先读取 `preMarketPrice`，板块聚焦 **Mag 7 + AI 芯片 + AI 应用与基建龙头**（`PLTR`, `ORCL`, `ARM`, `SMCI`, `VRT`, `APP`）；兜底文案暂保留原样。
+  - **后台 AI 异动扫描池（`AI_SCANNER_POOL`）**：不占用卡片版面，并发扫描 AI 网安（`CRWD`, `FTNT`, `PANW`, `ZS`, `NET`）、AI 软件（`PLTR`, `APP`, `ORCL`, `NOW`, `SNOW`）与 AI 基建电力（`ANET`, `VRT`, `VST`, `CEG`, `ARM`, `SMCI`）；当个股涨跌幅 `|Δ| ≥ 3%` 时自动抓新闻并喂给 Gemini 纳入文案与要点点评。
 
 ---
 
