@@ -24,11 +24,13 @@
 | `.github/workflows/market_pulse.yml` | 美股盘面自动发推工作流（仅 `workflow_dispatch`，由外部 Cron 精准触发） |
 | `.github/workflows/quick_post.yml` | 临时突发消息纯文字发推工作流（`workflow_dispatch` 传入 `text`） |
 | `.github/workflows/daily_briefing.yml` | 每日 AI 科技 & 美股财经 4:5 早报短视频工作流 |
+| `render_schedule_card.py` + `us_schedule.py` | 每日美股宏观数据/财报日程（周一至周五）与下周前瞻（周日）1600×900 卡片生成、280 字符内推文起草及 Google Drive 上传（`美股发推/数据财报前瞻/YYYY-MM-DD/`） |
+| `.github/workflows/us_schedule.yml` | 美股数据财报前瞻工作流（`workflow_dispatch`，由 `cron-job.org` 定时触发，不自动发推） |
 
 ---
 
 ## 3. 定时调度配置（`cron-job.org`）
-所有任务均通过 `POST` 调用 GitHub Actions `workflow_dispatch`（避免 GitHub 自带 `schedule` 延迟与夏令时偏移），美股任务时区统一设为 **`America/New_York`**（夏令时/冬令时自动切换）：
+所有任务均通过 `POST` 调用 GitHub Actions `workflow_dispatch`（避免 GitHub 自带 `schedule` 延迟与夏令时偏移），美股盘面任务时区统一设为 **`America/New_York`**（夏令时/冬令时自动切换），早报与数据财报前瞻时区设为 **`Asia/Shanghai`**：
 
 | 任务名称 | 调度时间 | 对应北京时间（冬令时） | 触发工作流 / 参数 |
 | :--- | :--- | :--- | :--- |
@@ -37,6 +39,7 @@
 | **US Market Pulse - Intraday** | 周一至周五 `13:00 ET` | 次日 `02:00` | `market_pulse.yml` (`session=intraday`) |
 | **US Market Pulse - Close** | 周一至周五 `16:10 ET` | 次日 `05:10` | `market_pulse.yml` (`session=close`) |
 | **Daily X Briefing** | 每日 `07:17 CST` | `07:17` | `daily_briefing.yml` |
+| **US Schedule & Earnings Preview** | 周日至周五 `08:00 CST` | `08:00` | `us_schedule.yml` (`mode=auto`：周一至周五当日日程、周日下周前瞻) |
 
 ---
 
