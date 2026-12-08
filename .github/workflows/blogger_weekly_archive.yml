@@ -9,7 +9,7 @@ on:
       handles:
         description: "Comma-separated X handles (optional :folder_name, e.g. thankUcrypto:熬鹰资本周报)"
         required: false
-        default: "TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader,WallStreet0Name"
+        default: "TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader,WallStreet0Name:街哥周报"
       start_date:
         description: "Start date YYYY-MM-DD (optional, defaults to 6 days before end_date)"
         required: false
@@ -39,7 +39,7 @@ jobs:
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
-          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader,WallStreet0Name' }}
+          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader,WallStreet0Name:街哥周报' }}
           START_DATE: ${{ github.event.inputs.start_date || '' }}
           END_DATE: ${{ github.event.inputs.end_date || '' }}
         run: |
