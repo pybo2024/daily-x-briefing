@@ -9,7 +9,7 @@ on:
       handles:
         description: "Comma-separated X handles (optional :folder_name, e.g. thankUcrypto:熬鹰资本周报)"
         required: false
-        default: "TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader"
+        default: "TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader,WallStreet0Name"
       start_date:
         description: "Start date YYYY-MM-DD (optional, defaults to 6 days before end_date)"
         required: false
@@ -22,7 +22,7 @@ on:
 jobs:
   archive-blogger:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
-          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader' }}
+          HANDLES: ${{ github.event.inputs.handles || 'TingHu888,thankUcrypto:熬鹰资本周报,Hoyooyoo:秋生trader,WallStreet0Name' }}
           START_DATE: ${{ github.event.inputs.start_date || '' }}
           END_DATE: ${{ github.event.inputs.end_date || '' }}
         run: |
