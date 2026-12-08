@@ -68,6 +68,32 @@ AI_SCANNER_POOL: list[tuple[str, str]] = [
     ("CEG", "Constellation"),
     ("ARM", "Arm"),
     ("SMCI", "超微电脑"),
+    # PHLX Semiconductor Index (SOX) Constituents (excluding NVDA/AVGO/AMD/TSM/MU/ASML/INTC/ARM already tracked)
+    ("QCOM", "高通"),
+    ("TXN", "德州仪器"),
+    ("ADI", "亚德诺"),
+    ("AMAT", "应用材料"),
+    ("LRCX", "泛林集团"),
+    ("KLAC", "科磊"),
+    ("MRVL", "迈威尔"),
+    ("NXPI", "恩智浦"),
+    ("ON", "安森美"),
+    ("MCHP", "微芯科技"),
+    ("MPWR", "芯源系统"),
+    ("TER", "泰瑞达"),
+    ("SWKS", "思佳讯"),
+    ("QRVO", "威讯"),
+    ("GFS", "格芯"),
+    ("STM", "意法半导体"),
+    ("COHR", "Coherent"),
+    ("ENTG", "英特格"),
+    ("ONTO", "Onto"),
+    ("LSCC", "莱迪思"),
+    ("RMBS", "Rambus"),
+    ("SNPS", "新思科技"),
+    ("CDNS", "楷登电子"),
+    ("ALAB", "Astera Labs"),
+    ("CRDO", "Credo"),
 ]
 
 WATCHLIST: dict[str, list[tuple[str, str]]] = {
@@ -263,9 +289,9 @@ def fetch_scanner_movers(
     *,
     premarket: bool = False,
     threshold_pct: float = SCANNER_MOVE_THRESHOLD_PCT,
-    max_items: int = 5,
+    max_items: int = 6,
 ) -> list[dict[str, Any]]:
-    """Scan AI software/cybersecurity/infra pool in background and return notable movers."""
+    """Scan AI software/cybersecurity/infra & SOX semiconductor pool in background and return notable movers."""
     existing_symbols = {
         q["symbol"]
         for items in quotes.values()
@@ -281,7 +307,7 @@ def fetch_scanner_movers(
         return _fetch_single_quote(sym, name, premarket=premarket, include_sparkline=False)
 
     scanned: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=10) as pool:
         for q in pool.map(_fetch_one, to_scan):
             chg = q.get("change_pct")
             if chg is not None and abs(chg) >= threshold_pct:
@@ -334,7 +360,7 @@ def _format_quotes_for_prompt(quotes: dict[str, list[dict[str, Any]]]) -> str:
         "semis": "半导体",
         "ai": "AI概念股",
         "crypto": "加密概念",
-        "scanner_movers": f"AI软件/网安/基建异动(≥{SCANNER_MOVE_THRESHOLD_PCT:g}%)",
+        "scanner_movers": f"AI软件/网安/基建与费城半导体异动(≥{SCANNER_MOVE_THRESHOLD_PCT:g}%)",
     }
     for key, label in sector_names.items():
         parts = []
@@ -367,10 +393,10 @@ def _summarize_market_with_gemini(
     ) or "暂无"
 
     session_focus = {
-        "premarket": "聚焦：三大股指期货盘前定调 + Mag 7 科技巨头盘前强弱与新闻催化 + AI 算力/应用/网安股（NVDA/AVGO/AMD/PLTR/ORCL/CRWD/FTNT/VRT 等）盘前异动及今日开盘看点。",
-        "open": "聚焦：三大指数开盘定调 + 盘前核心催化（宏观/财报/情绪） + 半导体/AI软件网安强势异动股与加密板块开盘强弱。",
-        "intraday": "聚焦：盘中走势变化 + 领涨/领跌龙头及异动原因（含 AI 软件/网安/基建大幅异动股） + 半导体与加密概念资金风向。",
-        "close": "聚焦：收盘涨跌格局 + 全天核心主线复盘（含 AI 软件/网安/基建领涨领跌股） + 半导体/加密板块表现及盘后看点。",
+        "premarket": "聚焦：三大股指期货盘前定调 + Mag 7 科技巨头盘前强弱与新闻催化 + AI 算力/应用/网安及费城半导体成分股（NVDA/AVGO/AMD/MRVL/AMAT/LRCX/PLTR/CRWD/FTNT 等）盘前异动及今日开盘看点。",
+        "open": "聚焦：三大指数开盘定调 + 盘前核心催化（宏观/财报/情绪） + 费城半导体/AI软件网安强势异动股与加密板块开盘强弱。",
+        "intraday": "聚焦：盘中走势变化 + 领涨/领跌龙头及异动原因（含费城半导体成分股与 AI 软件/网安/基建大幅异动股） + 半导体与加密概念资金风向。",
+        "close": "聚焦：收盘涨跌格局 + 全天核心主线复盘（含费城半导体成分股与 AI 软件/网安/基建领涨领跌股） + 半导体/加密板块表现及盘后看点。",
     }.get(session, "")
 
     if session == "premarket":
@@ -379,7 +405,7 @@ def _summarize_market_with_gemini(
    - 第3条 label 为 "AI 概念股" """
     else:
         bullet_spec = """   - 第1条 label 为 "大盘风向"
-   - 第2条 label 为 "半导体·AI"（若[AI软件/网安/基建异动]出现显著领涨/领跌股如 CRWD/FTNT/PLTR 等，请一并点名）
+   - 第2条 label 为 "半导体·AI"（若[AI软件/网安/基建与费城半导体异动]出现显著领涨/领跌股如 MRVL/AMAT/LRCX/KLAC/CRWD/FTNT/PLTR 等，请一并点名）
    - 第3条 label 为 "加密概念" """
 
     prompt = f"""你是一位风格犀利、数据驱动的美股财经 X 博主。现在是美东时间 {et_now.strftime('%Y-%m-%d %H:%M')}（{session_cn}）。
