@@ -25,9 +25,9 @@ HTML_TEMPLATE = """<!doctype html>
     width: 1600px;
     height: 900px;
     overflow: hidden;
-    background: #F5F1E8;
+    background: #0E1D1B;
     font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: #181C24;
+    color: #F5F2EB;
     -webkit-font-smoothing: antialiased;
   }}
   .canvas {{
@@ -43,15 +43,15 @@ HTML_TEMPLATE = """<!doctype html>
     align-items: center;
     justify-content: space-between;
     padding-bottom: 18px;
-    border-bottom: 1.5px solid #E5DFD3;
+    border-bottom: 1.5px solid #1F3632;
   }}
   .badge {{
     display: inline-flex;
     align-items: center;
-    background: #1B2436;
-    color: #FFFFFF;
+    background: #D9AE5B;
+    color: #0E1D1B;
     font-size: 20px;
-    font-weight: 700;
+    font-weight: 800;
     letter-spacing: 0.5px;
     padding: 10px 22px;
     border-radius: 8px;
@@ -59,7 +59,7 @@ HTML_TEMPLATE = """<!doctype html>
   .date-range {{
     font-size: 21px;
     font-weight: 600;
-    color: #525864;
+    color: #94ACA6;
     letter-spacing: 0.3px;
   }}
   .hero {{
@@ -70,17 +70,17 @@ HTML_TEMPLATE = """<!doctype html>
     font-size: 46px;
     font-weight: 900;
     line-height: 1.22;
-    color: #141820;
+    color: #F5F2EB;
     letter-spacing: -0.5px;
   }}
   .headline .accent {{
-    color: #C8521A;
+    color: #E6BC65;
   }}
   .subtitle {{
     margin-top: 10px;
     font-size: 21px;
     font-weight: 500;
-    color: #525864;
+    color: #94ACA6;
     line-height: 1.35;
   }}
   .rows {{
@@ -93,15 +93,15 @@ HTML_TEMPLATE = """<!doctype html>
   .row {{
     display: flex;
     align-items: center;
-    background: #FFFFFF;
-    border: 1.5px solid #E7E1D5;
+    background: #142926;
+    border: 1.5px solid #23403B;
     border-radius: 14px;
     padding: {row_pad_y}px 32px;
-    box-shadow: 0 2px 6px rgba(24, 28, 36, 0.025);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
   }}
   .row.highlight {{
-    background: #FDF2E5;
-    border-color: #EBBF98;
+    background: #212B1E;
+    border-color: #C49B46;
   }}
   .col-time {{
     width: 245px;
@@ -110,13 +110,16 @@ HTML_TEMPLATE = """<!doctype html>
   .time-day {{
     font-size: 16px;
     font-weight: 700;
-    color: #C85A24;
+    color: #6EE7B7;
     margin-bottom: 4px;
+  }}
+  .row.highlight .time-day {{
+    color: #E6BC65;
   }}
   .time-main {{
     font-size: {time_size}px;
     font-weight: 900;
-    color: #181C24;
+    color: #F5F2EB;
     line-height: 1.15;
     letter-spacing: -0.3px;
   }}
@@ -131,10 +134,10 @@ HTML_TEMPLATE = """<!doctype html>
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: #1B2436;
+    background: #5EEAD4;
   }}
   .row.highlight .dot {{
-    background: #D95D24;
+    background: #E6BC65;
   }}
   .col-main {{
     flex: 1;
@@ -144,40 +147,40 @@ HTML_TEMPLATE = """<!doctype html>
   .ev-title {{
     font-size: {title_size}px;
     font-weight: 800;
-    color: #141820;
+    color: #F7F4EE;
     line-height: 1.28;
     margin-bottom: 5px;
   }}
   .ev-desc {{
     font-size: {desc_size}px;
     font-weight: 500;
-    color: #636A76;
+    color: #9CB3AD;
     line-height: 1.35;
   }}
   .col-takeaway {{
     width: 265px;
     flex-shrink: 0;
-    border-left: 1.5px solid #EFEAE0;
+    border-left: 1.5px solid #23403B;
     padding-left: 24px;
     text-align: right;
   }}
   .row.highlight .col-takeaway {{
-    border-left-color: #EED4B8;
+    border-left-color: #4B4223;
   }}
   .tk-label {{
     font-size: 15px;
     font-weight: 600;
-    color: #7A808C;
+    color: #7C9690;
     margin-bottom: 5px;
   }}
   .tk-value {{
     font-size: {tk_size}px;
     font-weight: 800;
-    color: #181C24;
+    color: #E6ECEA;
     line-height: 1.25;
   }}
   .row.highlight .tk-value {{
-    color: #C8521A;
+    color: #F0C86E;
   }}
   .footer {{
     margin-top: 22px;
@@ -186,10 +189,10 @@ HTML_TEMPLATE = """<!doctype html>
     justify-content: space-between;
     font-size: 16px;
     font-weight: 500;
-    color: #6B7280;
+    color: #7C9690;
   }}
   .footer-right strong {{
-    color: #1B2436;
+    color: #F0C86E;
     font-weight: 700;
   }}
 </style>
