@@ -48,4 +48,4 @@
 - **外部 Cron 使用的 GitHub PAT**：具备 `actions: write` 权限，有效期至 **2027-11-27**，到期前需在 `cron-job.org` 5 个任务的 Header 中更新。
 - **分支保护**：仓库 `main` 分支开启了保护，后续改动需通过功能分支提交 PR 合并。
 - **未来升级 X Premium（蓝标）**：若升级为蓝标账号并希望发长文，只需调大 `post_to_x.py` 中的 `X_MAX_WEIGHTED_CHARS` 并放宽 `fetch_market.py` 中 Prompt 的字数限制即可。
-- **推文自动归档（Google Drive）**：每次在会话中发布推文后，自动按日期归档至 Google Drive `美股发推/YYYY-MM-DD/YYYY-MM-DD_walkthrough.md`（根目录 ID：`1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_`，已配置持久化技能 `x-tweet-archive`）。
+- **推文自动归档（Google Drive）**：每次在会话中发布推文后，自动按年/月/日归档至 Google Drive `美股发推/YYYY年/M月/YYYY-MM-DD/YYYY-MM-DD_walkthrough.md`（根目录 ID：`1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_`，已配置持久化技能 `x-tweet-archive`）。
