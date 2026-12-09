@@ -11,7 +11,7 @@
 - **跟踪标的**：
   - **开盘 / 盘中 / 收盘**：三大指数 + VIX（`^GSPC`, `^IXIC`, `^DJI`, `^VIX`）、**Mag 7**（`NVDA`, `AAPL`, `MSFT`, `AMZN`, `GOOGL`, `META`, `TSLA`）、**半导体**（`SOXX`, `AVGO`, `AMD`, `TSM`, `MU`, `ASML`, `INTC`）、**加密概念 & BTC**（`BTC-USD`, `MSTR`, `COIN`, `MARA`, `RIOT`, `HOOD`）。
   - **盘前速览（`premarket`）**：顶部切换为股指期货 + 原油（`ES=F`, `NQ=F`, `YM=F`, `CL=F`），个股优先读取 `preMarketPrice`，板块聚焦 **Mag 7 + AI 芯片 + AI 应用与基建龙头**（`PLTR`, `ORCL`, `ARM`, `SMCI`, `VRT`, `APP`）；兜底文案暂保留原样。
-  - **后台 AI & 费城半导体异动扫描池（`AI_SCANNER_POOL`）**：不占用卡片版面，并发扫描 AI 网安（`CRWD`, `FTNT`, `PANW`, `ZS`, `NET`）、AI 软件（`PLTR`, `APP`, `ORCL`, `NOW`, `SNOW`）、AI 基建电力（`ANET`, `VRT`, `VST`, `CEG`, `ARM`, `SMCI`）以及费城半导体指数（SOX）其余核心成分股（`QCOM`, `TXN`, `ADI`, `AMAT`, `LRCX`, `KLAC`, `MRVL`, `NXPI`, `ON`, `MCHP`, `MPWR`, `TER`, `SWKS`, `QRVO`, `GFS`, `STM`, `COHR`, `ENTG`, `ONTO`, `LSCC`, `RMBS`, `SNPS`, `CDNS`, `ALAB`, `CRDO`）；当个股涨跌幅 `|Δ| ≥ 3%` 时自动取 Top 6 抓新闻并喂给 Gemini 纳入文案与要点点评。
+  - **后台 AI & 费城半导体异动扫描池（`AI_SCANNER_POOL`）**：并发扫描 AI 网安（`CRWD`, `FTNT`, `PANW`, `ZS`, `NET`）、AI 软件（`PLTR`, `APP`, `ORCL`, `NOW`, `SNOW`）、AI 基建电力（`ANET`, `VRT`, `VST`, `CEG`, `ARM`, `SMCI`）以及费城半导体指数（SOX）其余核心成分股（`QCOM`, `TXN`, `ADI`, `AMAT`, `LRCX`, `KLAC`, `MRVL`, `NXPI`, `ON`, `MCHP`, `MPWR`, `TER`, `SWKS`, `QRVO`, `GFS`, `STM`, `COHR`, `ENTG`, `ONTO`, `LSCC`, `RMBS`, `SNPS`, `CDNS`, `ALAB`, `CRDO`）；当个股涨跌幅 `|Δ| ≥ 3%` 时自动取 Top 6 抓新闻喂给 Gemini，并自动在卡片底部展示单行 `// 异动扫描` 条（Top 4，无异动自动隐藏）。
 
 ---
 
