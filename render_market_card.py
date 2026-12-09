@@ -234,6 +234,23 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
             + _render_sector_block("// CRYPTO_BETA", "MINERS & BROKERS", crypto_list[mid:])
         )
 
+    movers_list = [
+        q for q in quotes.get("scanner_movers", []) if q.get("change_pct") is not None
+    ][:4]
+    movers_html = ""
+    for q in movers_list:
+        txt_cls, _, _ = _chg_style(q.get("change_pct"))
+        price_str = _fmt_price(q.get("price"))
+        if q.get("price") is not None:
+            price_str = f"${price_str}"
+        movers_html += (
+            f'<div class="mover-item">'
+            f'  <span class="mono m-sym">{_esc(q.get("display_symbol"))}</span>'
+            f'  <span class="mono tabular m-price">{price_str}</span>'
+            f'  <span class="mono tabular m-chg {txt_cls}">{_fmt_chg(q.get("change_pct"))}</span>'
+            f'</div>'
+        )
+
     top_left = f"US.MKT.PULSE // {session_code} · {session_cn}"
     top_right_time = f'{snapshot.get("et_date", "")} {snapshot.get("et_time", "")} ET'
     headline = summary.get("card_headline", "美股盘面速览")
@@ -248,7 +265,7 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
         page = browser.new_page(viewport={"width": 1080, "height": 1350}, device_scale_factor=1)
         page.goto(template_url, wait_until="load")
         page.evaluate(
-            """([tl, trTime, sentText, sentCls, hl, bullets, idxHtml, leftHtml, rightHtml]) => {
+            """([tl, trTime, sentText, sentCls, hl, bullets, idxHtml, leftHtml, rightHtml, moversHtml]) => {
                 document.getElementById('top-left').textContent = tl;
                 document.getElementById('top-right-time').textContent = trTime;
                 const dot = document.getElementById('status-dot');
@@ -261,6 +278,13 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
                 document.getElementById('indices-grid').innerHTML = idxHtml;
                 document.getElementById('sectors-left').innerHTML = leftHtml;
                 document.getElementById('sectors-right').innerHTML = rightHtml;
+                const strip = document.getElementById('movers-strip');
+                if (moversHtml) {
+                    document.getElementById('movers-items').innerHTML = moversHtml;
+                    strip.style.display = 'flex';
+                } else {
+                    strip.style.display = 'none';
+                }
             }""",
             [
                 top_left,
@@ -272,6 +296,7 @@ def render_market_card(snapshot: dict[str, Any], output_png: Path) -> Path:
                 indices_html,
                 sectors_left,
                 sectors_right,
+                movers_html,
             ],
         )
         page.screenshot(path=str(output_png))
