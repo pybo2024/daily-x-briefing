@@ -25,7 +25,7 @@
 | `.github/workflows/market_pulse.yml` | 美股盘面自动发推工作流（仅 `workflow_dispatch`，由外部 Cron 精准触发） |
 | `.github/workflows/quick_post.yml` | 临时突发消息纯文字发推工作流（`workflow_dispatch` 传入 `text`） |
 | `.github/workflows/daily_briefing.yml` | 每日 AI 科技 & 美股财经 4:5 早报短视频工作流 |
-| `render_schedule_card.py` + `us_schedule.py` | 每日美股宏观数据/财报日程（周一至周五）与下周前瞻（周日）1600×900 卡片生成、280 字符内推文起草及 Google Drive 上传（`美股发推/数据财报前瞻/YYYY-MM-DD/`） |
+| `render_schedule_card.py` + `us_schedule.py` | 每日美股宏观数据/财报日程（周一至周五）与下周前瞻（周日）1600×900 卡片生成、280 字符内推文起草及 Google Drive 上传（`美股发推/数据财报前瞻/YYYY年/M月/`） |
 | `.github/workflows/us_schedule.yml` | 美股数据财报前瞻工作流（`workflow_dispatch`，由 `cron-job.org` 定时触发，不自动发推） |
 
 ---
