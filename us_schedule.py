@@ -36,9 +36,14 @@ DRIVE_SUBFOLDER_NAME = "数据财报前瞻"
 
 WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
-# Prefer models that support Google Search grounding in Gemini REST API v1beta.
+# Use active Gemini models only (avoid deprecated 2.5 models that return 404).
 SCHEDULE_GEMINI_MODELS: tuple[str, ...] = tuple(
-    dict.fromkeys(["gemini-2.5-flash", *GEMINI_MODELS])
+    m for m in GEMINI_MODELS if not m.startswith("gemini-2.5-")
+) or ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+
+FF_CALENDAR_URLS: tuple[str, ...] = (
+    "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+    "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
 )
 
 NASDAQ_HEADERS = {
@@ -50,6 +55,61 @@ NASDAQ_HEADERS = {
     "Origin": "https://www.nasdaq.com",
     "Referer": "https://www.nasdaq.com/",
 }
+
+
+def fetch_us_macro_calendar(start_day: date, end_day: date) -> list[dict[str, str]]:
+    """Best-effort fetch of USD High/Medium macro events with exact Beijing Time."""
+    seen: set[tuple[str, str]] = set()
+    events: list[tuple[datetime, dict[str, str]]] = []
+    for url in FF_CALENDAR_URLS:
+        req = urllib.request.Request(url, headers={"User-Agent": NASDAQ_HEADERS["User-Agent"]})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                rows = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            print(f"[MacroCal] Fetch failed for {url}: {exc}")
+            continue
+        if not isinstance(rows, list):
+            continue
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            if r.get("country") != "USD" or r.get("impact") not in ("High", "Medium"):
+                continue
+            raw_dt = str(r.get("date") or "").strip()
+            title = str(r.get("title") or "").strip()
+            if not raw_dt or not title:
+                continue
+            try:
+                ev_dt = datetime.fromisoformat(raw_dt)
+            except ValueError:
+                continue
+            ev_et = ev_dt.astimezone(ET_TZ)
+            if not (start_day <= ev_et.date() <= end_day):
+                continue
+            ev_bjt = ev_dt.astimezone(BJT_TZ)
+            key = (ev_bjt.isoformat(), title)
+            if key in seen:
+                continue
+            seen.add(key)
+            events.append(
+                (
+                    ev_bjt,
+                    {
+                        "bjt_date": ev_bjt.date().isoformat(),
+                        "bjt_weekday": WEEKDAY_CN[ev_bjt.weekday()],
+                        "bjt_time": ev_bjt.strftime("%H:%M"),
+                        "impact": str(r.get("impact") or ""),
+                        "title": title,
+                        "forecast": str(r.get("forecast") or "").strip(),
+                        "previous": str(r.get("previous") or "").strip(),
+                    },
+                )
+            )
+    events.sort(key=lambda pair: pair[0])
+    out = [item for _, item in events]
+    print(f"[MacroCal] Fetched {len(out)} USD High/Medium events ({start_day} .. {end_day})")
+    return out
 
 
 def _parse_market_cap(raw: str) -> float:
@@ -312,11 +372,16 @@ def sanitize_tweet(text: str, api_key: str = "") -> str:
     return s
 
 
-def build_daily_prompt(target_day: date, earnings_ctx: list[dict[str, str]]) -> str:
+def build_daily_prompt(
+    target_day: date,
+    earnings_ctx: list[dict[str, str]],
+    macro_ctx: list[dict[str, str]] | None = None,
+) -> str:
     next_day = target_day + timedelta(days=1)
     wd_today = WEEKDAY_CN[target_day.weekday()]
     wd_next = WEEKDAY_CN[next_day.weekday()]
     dst = get_us_dst_info(target_day)
+    macro_json = json.dumps(macro_ctx or [], ensure_ascii=False, indent=2)
     earnings_json = json.dumps(earnings_ctx, ensure_ascii=False, indent=2) if earnings_ctx else "[]"
 
     return f"""你是一位美股交易员和财经编辑。请使用 Google Search 联网核实 **{target_day.isoformat()}（{wd_today}，美东当日交易日）** 对应的美股宏观经济数据、美联储官员讲话/议息、重点美股财报与电话会、以及重大监管/公司事件。
@@ -326,6 +391,9 @@ def build_daily_prompt(target_day: date, earnings_ctx: list[dict[str, str]]) -> 
 - 北京时间明早：{next_day.year}年{next_day.month}月{next_day.day}日（{wd_next}）
 - 当前美国时区：{dst['tz_name']}，比北京时间慢 {dst['diff_hours']} 小时（美股开盘为北京时间 {dst['open_bjt']}，收盘为次日 {dst['close_bjt']}）。
 
+美国重磅宏观经济日历（已换算为精确北京时间，凡 High 级事件如 FOMC 议息/点阵图/CPI/PPI/非农/PCE/GDP 必须优先纳入，绝不可遗漏）：
+{macro_json}
+
 Nasdaq 财报日历参考（美东 {target_day.isoformat()}，按市值排序，仅供参考并请联网核实具体盘前/盘后时间及重要程度）：
 {earnings_json}
 
@@ -333,12 +401,12 @@ Nasdaq 财报日历参考（美东 {target_day.isoformat()}，按市值排序，
 {{
   "badge": "今晚美股日程 · 北京时间",
   "date_range": "{target_day.year} 年 {target_day.month} 月 {target_day.day} 日晚 — {next_day.month} 月 {next_day.day} 日早",
-  "headline": "12-20字主标题，用 ==关键时间或关键词== 标出1处橙色高亮，例如：今晚没大数据，明早 ==06:00== 先看新思科技",
+  "headline": "12-20字主标题，用 ==关键时间或关键词== 标出1处金色高亮，例如：今晚没大数据，明早 ==06:00== 先看新思科技",
   "subtitle": "一句话副标题（15-30字），补充第二重要看点或背景",
   "items": [
     {{
       "day": "{wd_today} {target_day.month}月{target_day.day}日 或 {wd_next} {next_day.month}月{next_day.day}日",
-      "time": "精确北京时间，如 21:30 / {dst['open_bjt']} 开盘 / 05:30 电话会",
+      "time": "精确北京时间，如 21:30 / {dst['open_bjt']} 开盘 / 03:00 / 06:00 电话会",
       "title": "事件或财报标题（含股票代码如 NVDA、SNPS，卡片里最多1个带$符号）",
       "desc": "1行简短背景说明（12-26字，干货直白）",
       "takeaway_label": "核心看点",
@@ -346,7 +414,7 @@ Nasdaq 财报日历参考（美东 {target_day.isoformat()}，按市值排序，
       "highlight": false
     }}
   ],
-  "sources": "来源：公司财报日程、美国商务部、美国劳工统计局（按实际引用的机构填写）",
+  "sources": "来源：美联储、公司财报日程、美国劳工统计局（按实际引用的机构填写）",
   "tweet_text": "配套 X 推文正文，严格 <= 265 加权字符（中文算2，英文数字算1，约125个汉字以内）"
 }}
 
@@ -363,7 +431,12 @@ Nasdaq 财报日历参考（美东 {target_day.isoformat()}，按市值排序，
 """
 
 
-def build_weekly_prompt(sunday_bjt: date, trading_days: set[date], earnings_ctx: list[dict[str, str]]) -> str:
+def build_weekly_prompt(
+    sunday_bjt: date,
+    trading_days: set[date],
+    earnings_ctx: list[dict[str, str]],
+    macro_ctx: list[dict[str, str]] | None = None,
+) -> str:
     mon = sunday_bjt + timedelta(days=1)
     fri = sunday_bjt + timedelta(days=5)
     dst = get_us_dst_info(mon)
@@ -373,6 +446,7 @@ def build_weekly_prompt(sunday_bjt: date, trading_days: set[date], earnings_ctx:
         if (mon + timedelta(days=i)) not in trading_days
     ]
     holiday_note = f"下周美股休市日：{', '.join(closed_days)}" if closed_days else "下周美股周一至周五正常交易，无休市日。"
+    macro_json = json.dumps(macro_ctx or [], ensure_ascii=False, indent=2)
     earnings_json = json.dumps(earnings_ctx, ensure_ascii=False, indent=2) if earnings_ctx else "[]"
 
     return f"""你是一位美股交易员和财经编辑。今天是周日（北京时间 {sunday_bjt.isoformat()}），请使用 Google Search 联网核实 **下周（美东 {mon.isoformat()} 周一 至 {fri.isoformat()} 周五）** 最影响美股大盘与科技/AI板块的重磅宏观数据（CPI/PPI/PCE/非农/零售/GDP/美联储议息或官员讲话）与重点美股财报。
@@ -381,6 +455,9 @@ def build_weekly_prompt(sunday_bjt: date, trading_days: set[date], earnings_ctx:
 - 下周区间：{mon.year}年{mon.month}月{mon.day}日 — {fri.month}月{fri.day}日
 - 当前美国时区：{dst['tz_name']}，比北京时间慢 {dst['diff_hours']} 小时（盘后财报对应北京时间次日清晨）。
 - {holiday_note}
+
+下周美国重磅宏观经济日历（已换算为精确北京时间，凡 High 级事件必须优先纳入）：
+{macro_json}
 
 Nasdaq 下周重点财报参考（按市值筛选，请联网核实具体日期与盘前/盘后）：
 {earnings_json}
@@ -592,19 +669,21 @@ def main() -> int:
         if target_day not in trading_days:
             print(f"[Schedule] NYSE is closed on {target_day}; skipping daily schedule.")
             return 0
+        macro_ctx = fetch_us_macro_calendar(target_day, target_day)
         earnings_ctx = fetch_nasdaq_earnings(target_day, limit=12)
-        prompt = build_daily_prompt(target_day, earnings_ctx)
+        prompt = build_daily_prompt(target_day, earnings_ctx, macro_ctx)
         slug = "us_schedule"
     else:
         mon = target_day + timedelta(days=1)
         fri = target_day + timedelta(days=5)
         trading_days = get_nyse_trading_days(mon, fri)
+        macro_ctx = fetch_us_macro_calendar(mon, fri)
         earnings_ctx = []
         for i in range(5):
             d = mon + timedelta(days=i)
             if d in trading_days:
                 earnings_ctx.extend(fetch_nasdaq_earnings(d, limit=6))
-        prompt = build_weekly_prompt(target_day, trading_days, earnings_ctx)
+        prompt = build_weekly_prompt(target_day, trading_days, earnings_ctx, macro_ctx)
         slug = "next_week_preview"
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
