@@ -720,19 +720,23 @@ def main() -> int:
     if drive_ok:
         access_token = refresh_drive_access_token()
         root_id = os.environ.get("GDRIVE_ROOT_FOLDER_ID", DEFAULT_DRIVE_ROOT_ID).strip() or DEFAULT_DRIVE_ROOT_ID
+        year_folder_name = f"{target_day.year}年"
+        month_folder_name = f"{target_day.month}月"
         category_id = drive_ensure_folder(access_token, root_id, DRIVE_SUBFOLDER_NAME)
-        date_folder_id = drive_ensure_folder(access_token, category_id, target_day.isoformat())
+        year_folder_id = drive_ensure_folder(access_token, category_id, year_folder_name)
+        month_folder_id = drive_ensure_folder(access_token, year_folder_id, month_folder_name)
 
-        png_status, png_fid = drive_upload_or_update(access_token, date_folder_id, png_path, "image/png")
+        png_status, png_fid = drive_upload_or_update(access_token, month_folder_id, png_path, "image/png")
         png_drive_url = f"https://drive.google.com/file/d/{png_fid}/view"
-        print(f"[Drive] PNG uploaded -> 美股发推/{DRIVE_SUBFOLDER_NAME}/{target_day.isoformat()}/{png_path.name} ({png_status})")
+        drive_rel = f"美股发推/{DRIVE_SUBFOLDER_NAME}/{year_folder_name}/{month_folder_name}"
+        print(f"[Drive] PNG uploaded -> {drive_rel}/{png_path.name} ({png_status})")
 
         md_text = build_draft_markdown(target_day, mode, spec, tweet_text, png_path.name, png_drive_url)
         md_path.write_text(md_text, encoding="utf-8")
         md_status, _md_fid = drive_upload_or_update(
-            access_token, date_folder_id, md_path, "text/markdown; charset=utf-8"
+            access_token, month_folder_id, md_path, "text/markdown; charset=utf-8"
         )
-        print(f"[Drive] Markdown uploaded -> 美股发推/{DRIVE_SUBFOLDER_NAME}/{target_day.isoformat()}/{md_path.name} ({md_status})")
+        print(f"[Drive] Markdown uploaded -> {drive_rel}/{md_path.name} ({md_status})")
     else:
         md_text = build_draft_markdown(target_day, mode, spec, tweet_text, png_path.name, None)
         md_path.write_text(md_text, encoding="utf-8")

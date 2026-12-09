@@ -20,7 +20,7 @@ on:
         required: false
         default: ""
       upload_drive:
-        description: "Upload PNG & draft Markdown to Google Drive 美股发推/数据财报前瞻/YYYY-MM-DD/"
+        description: "Upload PNG & draft Markdown to Google Drive 美股发推/数据财报前瞻/YYYY年/M月/"
         type: boolean
         required: false
         default: true
