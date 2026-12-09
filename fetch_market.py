@@ -402,7 +402,7 @@ def _summarize_market_with_gemini(
     if session == "premarket":
         bullet_spec = """   - 第1条 label 为 "大盘期货"
    - 第2条 label 为 "Mag 7"
-   - 第3条 label 为 "AI 概念股" """
+   - 第3条 label 为 "AI 概念股"（若[AI软件/网安/基建与费城半导体异动]出现显著盘前异动股如 MRVL/AMAT/LRCX/CRWD/FTNT 等，请一并点名）"""
     else:
         bullet_spec = """   - 第1条 label 为 "大盘风向"
    - 第2条 label 为 "半导体·AI"（若[AI软件/网安/基建与费城半导体异动]出现显著领涨/领跌股如 MRVL/AMAT/LRCX/KLAC/CRWD/FTNT/PLTR 等，请一并点名）
