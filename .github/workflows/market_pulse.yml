@@ -30,8 +30,15 @@ jobs:
 
       - name: Install Chinese fonts for clean rendering
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-noto-cjk
+          for attempt in 1 2 3; do
+            if sudo apt-get -o DPkg::Lock::Timeout=60 update && \
+               sudo apt-get -o DPkg::Lock::Timeout=60 install -y --fix-missing fonts-noto-cjk; then
+              exit 0
+            fi
+            echo "apt-get attempt $attempt failed; retrying in 10s..."
+            sleep 10
+          done
+          exit 1
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -40,7 +47,14 @@ jobs:
         run: |
           uv sync
           uv run playwright install chromium
-          uv run playwright install-deps chromium
+          for attempt in 1 2 3; do
+            if uv run playwright install-deps chromium; then
+              exit 0
+            fi
+            echo "playwright install-deps attempt $attempt failed; retrying in 10s..."
+            sleep 10
+          done
+          exit 1
 
       - name: Fetch US market data, render card & post to X
         env:
