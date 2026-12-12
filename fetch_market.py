@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import time
@@ -208,8 +209,16 @@ def _fetch_single_quote(
         try:
             fi = ticker.fast_info
             last_p = fi.get("lastPrice") or fi.get("regularMarketPrice")
-            prev_c = fi.get("previousClose") or fi.get("regularMarketPreviousClose")
-            if last_p is not None and prev_c is not None and float(prev_c) > 0:
+            # previousClose uses prepost data (prior after-hours price);
+            # regularMarketPreviousClose is the 16:00 ET close shown by brokers.
+            prev_c = fi.get("regularMarketPreviousClose") or fi.get("previousClose")
+            if (
+                last_p is not None
+                and prev_c is not None
+                and math.isfinite(float(last_p))
+                and math.isfinite(float(prev_c))
+                and float(prev_c) > 0
+            ):
                 price = float(last_p)
                 prev_close = float(prev_c)
         except Exception:
