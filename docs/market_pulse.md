@@ -37,7 +37,7 @@
 | :--- | :--- | :--- | :--- |
 | **US Market Pulse - Premarket** | 周一至周五 `08:30 ET` | `21:30` | `market_pulse.yml` (`session=premarket`) |
 | **US Market Pulse - Open** | 周一至周五 `09:40 ET` | `22:40` | `market_pulse.yml` (`session=open`) |
-| **US Market Pulse - Intraday** | 周一至周五 `13:00 ET` | 次日 `02:00` | `market_pulse.yml` (`session=intraday`) |
+| **US Market Pulse - Intraday** | 周一至周五 `13:00 ET` | 次日 `02:00` | `market_pulse.yml` (`session=intraday`)（已停用，工作流 --skip-intraday）|
 | **US Market Pulse - Close** | 周一至周五 `16:10 ET` | 次日 `05:10` | `market_pulse.yml` (`session=close`) |
 | **Daily X Briefing** | 每日 `07:17 CST` | `07:17` | `daily_briefing.yml` |
 | **US Schedule & Earnings Preview** | 周日至周五 `08:00 CST` | `08:00` | `us_schedule.yml` (`mode=auto`：周一至周五当日日程、周日下周前瞻) |

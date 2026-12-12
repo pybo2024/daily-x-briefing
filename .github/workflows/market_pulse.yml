@@ -18,7 +18,7 @@ on:
         type: boolean
         required: false
         default: true
-  # Triggered on NYSE weekdays (09:40 / 16:10 America/New_York; premarket & intraday disabled)
+  # Triggered on NYSE weekdays (08:30 / 09:40 / 16:10 America/New_York; intraday disabled)
   # via external cron calling workflow_dispatch. Non-trading days are skipped automatically.
 
 jobs:
@@ -70,7 +70,7 @@ jobs:
           if [ "${{ github.event.inputs.post_to_x }}" != "false" ]; then
             POST_FLAG="--post-to-x --skip-if-unconfigured"
           fi
-          uv run python market_post.py --session "$SESSION" --skip-non-trading --skip-premarket --skip-intraday $POST_FLAG
+          uv run python market_post.py --session "$SESSION" --skip-non-trading --skip-intraday $POST_FLAG
 
       - name: Upload market card PNG artifact
         if: always()
