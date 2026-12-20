@@ -2,8 +2,8 @@ name: Weekly Blogger X Archive to Drive
 
 on:
   schedule:
-    # Every Sunday at 14:00 UTC = 22:00 Beijing Time
-    - cron: "0 14 * * 0"
+    # Every Saturday at 10:00 UTC = 18:00 Beijing Time
+    - cron: "0 10 * * 6"
   workflow_dispatch:
     inputs:
       handles:
