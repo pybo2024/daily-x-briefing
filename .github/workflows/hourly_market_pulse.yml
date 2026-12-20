@@ -4,7 +4,7 @@ on:
   schedule:
     # 06:00 - 21:00 UTC = 14:00 - 05:00 Beijing Time (hourly, 16 runs/day)
     - cron: '0 6-21 * * *'
-    workflow_dispatch:
+  workflow_dispatch:
     inputs:
       test_mode:
         description: "测试模式（勾选后忽略静默规则，直接发送模拟快讯测试新 Bot）"
