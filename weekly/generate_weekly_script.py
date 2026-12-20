@@ -60,29 +60,65 @@ def fetch_weekly_headlines(limit_per_cat: int = 10) -> dict[str, list[dict[str, 
 
 
 def _call_gemini_json(prompt: str, api_key: str) -> dict[str, Any]:
-    """Call Gemini REST API with JSON response mode (no extra SDK dependency)."""
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.4,
-            "responseMimeType": "application/json",
-        },
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        raw = json.loads(resp.read().decode("utf-8"))
+    """Call Gemini REST API with JSON response mode and automatic model fallback."""
+    import time
+    import urllib.error
 
-    text = raw["candidates"][0]["content"]["parts"][0]["text"]
-    # Strip markdown code fence if returned despite responseMimeType
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
-    return json.loads(text)
+    from fetch_news import GEMINI_MODELS, RETRYABLE_HTTP_CODES, RETRY_DELAYS
+
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
+    models: list[str] = []
+    if env_model:
+        models.append(env_model)
+    for m in GEMINI_MODELS:
+        if m not in models:
+            models.append(m)
+
+    payload = json.dumps(
+        {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.4,
+                "responseMimeType": "application/json",
+            },
+        }
+    ).encode("utf-8")
+
+    last_err: Exception | None = None
+    for model in models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        max_attempts = 1 + len(RETRY_DELAYS)
+        for attempt in range(1, max_attempts + 1):
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                text = raw["candidates"][0]["content"]["parts"][0]["text"]
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+                parsed = json.loads(text)
+                print(f"[SCRIPT] Gemini ({model}) generated weekly script.")
+                return parsed
+            except urllib.error.HTTPError as exc:
+                last_err = exc
+                err_body = exc.read().decode("utf-8", errors="ignore")[:240]
+                if exc.code in RETRYABLE_HTTP_CODES and attempt < max_attempts:
+                    delay = RETRY_DELAYS[attempt - 1]
+                    print(f"[SCRIPT] Gemini {model} HTTP {exc.code}; retrying in {delay}s...")
+                    time.sleep(delay)
+                    continue
+                print(f"[SCRIPT] Gemini {model} HTTP {exc.code}: {err_body}")
+                break
+            except Exception as exc:
+                last_err = exc
+                print(f"[SCRIPT] Gemini {model} failed ({exc}); trying next model...")
+                break
+
+    raise RuntimeError(f"All Gemini models failed: {last_err}")
 
 
 def build_prompt(
