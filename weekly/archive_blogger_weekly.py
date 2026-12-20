@@ -12,7 +12,7 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
-ACTOR_ID = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest"
+ACTOR_ID = "xquik~x-tweet-scraper"
 DEFAULT_DRIVE_ROOT_ID = "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
 BJT = dt.timezone(dt.timedelta(hours=8))
 
