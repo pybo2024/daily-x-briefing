@@ -718,6 +718,48 @@ def main() -> int:
     now_bjt = datetime.now(BJT)
     print(f"[START] Hourly market pulse run at {now_bjt.strftime('%Y-%m-%d %H:%M:%S BJT')}")
 
+       test_mode = os.environ.get("TEST_MODE", "").strip().lower() in {"1", "true", "yes"}
+    if test_mode:
+        print("[TEST_MODE] Running simulated alert test (skipping seen_events.json update).")
+        title = "【模拟测试】新 Bot 端到端推送验证"
+        facts = "这是一条来自 GitHub Actions 的模拟测试快讯，用于验证你的新 Telegram Bot、排版格式、一键复制代码块及 Google Drive 归档链路。"
+        sources = [{"title": "模拟测试信源（非真实新闻）", "url": "https://example.com"}]
+        option_a = sanitize_tweet("据报道，英伟达次世代算力芯片量产进度好于预期，核心封装产能利用率已升至九成以上。供应链瓶颈缓解有望带动下周算力链估值修复，持续关注美股开盘后的资金承接。 $NVDA")
+        option_b = sanitize_tweet("周末供应链传出积极信号，封装良率与产能爬坡超预期，意味着算力硬件逻辑并未证伪。交易上先看周一开盘跳空幅度，不盲目追高，等回踩均线确认承接后再跟进更稳妥。 $NVDA")
+        event_id = "test_mode_alert"
+        images: list[bytes] = []
+        tg_token = os.environ.get("TG_BOT_TOKEN", "").strip()
+        tg_chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+        if tg_token and tg_chat_id:
+            send_telegram_alert(
+                bot_token=tg_token,
+                chat_id=tg_chat_id,
+                title=title,
+                now_bjt=now_bjt,
+                facts=facts,
+                sources=sources,
+                option_a=option_a,
+                option_b=option_b,
+                images=images,
+            )
+        else:
+            print("[ERROR] TEST_MODE requires TG_BOT_TOKEN and TG_CHAT_ID.")
+            return 1
+        try:
+            archive_to_gdrive(
+                now_bjt=now_bjt,
+                event_id=event_id,
+                title=title,
+                facts=facts,
+                sources=sources,
+                option_a=option_a,
+                option_b=option_b,
+                images=images,
+            )
+        except Exception as exc:
+            print(f"[GDRIVE] Archive error (non-fatal): {exc}")
+        return 0
+       
     gemini_api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not gemini_api_key:
         print("[ERROR] GEMINI_API_KEY is not set.")
