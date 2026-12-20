@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -21,7 +22,7 @@ def parse_dt_bjt(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%a %b %d %H:%M:%S %z %Y").astimezone(BJT)
 
 
-def apify_search(token: str, terms: list[str], max_items: int = 50, retries: int = 3) -> list[dict]:
+def apify_search(token: str, terms: list[str], max_items: int = 50, retries: int = 2) -> list[dict]:
     url = f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items?timeout=150"
     payload = json.dumps({
         "searchTerms": terms,
@@ -35,14 +36,17 @@ def apify_search(token: str, terms: list[str], max_items: int = 50, retries: int
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=160) as resp:
-            rows = json.loads(resp.read().decode("utf-8"))
-        if rows:
-            return rows
-        if attempt + 1 < retries:
-            wait_s = 5 * (attempt + 1)
-            print(f"[Archive] Empty Apify batch (likely FREE_QUEUE_BUSY_SKIP), retrying in {wait_s}s...")
-            time.sleep(wait_s)
+        try:
+            with urllib.request.urlopen(req, timeout=160) as resp:
+                rows = json.loads(resp.read().decode("utf-8"))
+            return rows if isinstance(rows, list) else []
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt + 1 < retries:
+                wait_s = 5 * (attempt + 1)
+                print(f"[Archive] Apify request error ({exc}), retrying in {wait_s}s...")
+                time.sleep(wait_s)
+            else:
+                raise
     return []
 
 
@@ -90,7 +94,7 @@ def summarize_with_gemini(handle: str, start_date: dt.date, end_date: dt.date, i
 
     models = [
         m.strip()
-        for m in [os.environ.get("GEMINI_SUMMARY_MODEL", ""), "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+        for m in [os.environ.get("GEMINI_SUMMARY_MODEL", ""), "gemini-3.8-flash", "gemini-3.5-flash-lite"]
         if m.strip()
     ]
     body = json.dumps({
