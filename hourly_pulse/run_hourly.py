@@ -1,0 +1,809 @@
+#!/usr/bin/env python3
+"""Hourly US Stocks / AI / Macro news pulse & X tweet drafter.
+
+Pipeline:
+1. Search past 1 hour using google-genai with Google Search Grounding.
+2. Deduplicate against hourly_pulse/seen_events.json (keep latest 50).
+   Exit silently if no high-impact news or duplicate.
+3. Generate 2 tweet drafts (Option A: 快讯解读型, Option B: 交易员视角)
+   enforcing X weighted char limit (<= 265), fullwidth Chinese punctuation,
+   no em-dash/hashtags/bait, max 1 $TICKER at end.
+4. Fetch 1-2 HD images:
+   - Priority 1: og:image / twitter:image from source URLs (>= 400x250).
+   - Priority 2: Imagen 3 (imagen-3.0-generate-002) fallback if < 1 valid image.
+5. Output to Telegram Bot (sendMediaGroup + sendMessage with <pre> copy blocks)
+   and Google Drive (美股发推/YYYY年/M月/YYYY-MM-DD/YYYY-MM-DD_hourly_alerts.md + images),
+   reusing existing repo OAuth Refresh Token secrets.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import io
+import json
+import mimetypes
+import os
+import re
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+try:
+    import requests
+except ImportError:
+    requests = None  # type: ignore
+
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    BeautifulSoup = None  # type: ignore
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None  # type: ignore
+
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:
+    genai = None  # type: ignore
+    types = None  # type: ignore
+
+BJT = timezone(timedelta(hours=8))
+BASE_DIR = Path(__file__).resolve().parent
+SEEN_FILE = BASE_DIR / "seen_events.json"
+MAX_SEEN = 50
+DEFAULT_ROOT_FOLDER_ID = "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
+MIN_IMG_WIDTH = 400
+MIN_IMG_HEIGHT = 250
+MAX_WEIGHTED_CHARS = 265
+URL_WEIGHT = 23
+
+USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+
+# ---------------------------------------------------------------------------
+# X weighted character calculator & sanitizer
+# ---------------------------------------------------------------------------
+
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_HASHTAG_RE = re.compile(r"#[^\s#]+")
+_CASHTAG_RE = re.compile(r"\$[A-Za-z][A-Za-z0-9._]{0,9}")
+
+
+def x_weighted_length(text: str) -> int:
+    """Exact-ish X weighted length: URL=23, CJK/fullwidth=2, ASCII/digit/space=1."""
+    if not text:
+        return 0
+    total = 0
+    pos = 0
+    for m in _URL_RE.finditer(text):
+        segment = text[pos : m.start()]
+        total += _chars_weight(segment) + URL_WEIGHT
+        pos = m.end()
+    total += _chars_weight(text[pos:])
+    return total
+
+
+def _chars_weight(segment: str) -> int:
+    w = 0
+    for ch in segment:
+        code = ord(ch)
+        # ASCII / Latin-1 / General punctuation treated as weight 1 in X
+        if (
+            0x0000 <= code <= 0x10FF
+            or 0x2000 <= code <= 0x200D
+            or 0x2010 <= code <= 0x201F
+            or 0x2032 <= code <= 0x2037
+        ):
+            w += 1
+        else:
+            w += 2
+    return w
+
+
+def sanitize_tweet(text: str) -> str:
+    """Enforce X formatting rules deterministically."""
+    t = text.strip()
+    # Replace em-dash and double hyphen
+    t = t.replace("——", "，").replace("—", "，")
+    # Convert common halfwidth punctuation next to Chinese chars to fullwidth
+    t = re.sub(r"(?<=[\u4e00-\u9fff]),", "，", t)
+    t = re.sub(r"(?<=[\u4e00-\u9fff])\.", "。", t)
+    t = re.sub(r"(?<=[\u4e00-\u9fff]):", "：", t)
+    t = re.sub(r"(?<=[\u4e00-\u9fff]);", "；", t)
+    t = re.sub(r"(?<=[\u4e00-\u9fff])\!", "！", t)
+    t = re.sub(r"(?<=[\u4e00-\u9fff])\?", "？", t)
+    # Remove hashtags
+    t = _HASHTAG_RE.sub("", t)
+    # Remove engagement bait lines
+    t = re.sub(r"(你怎么看|大家怎么看|欢迎评论区|评论区聊聊|你觉得呢)[？?！!]*", "", t)
+    # Never start with @
+    t = re.sub(r"^@+", "", t)
+
+    # Keep at most 1 cashtag, moved to the end
+    cashtags = _CASHTAG_RE.findall(t)
+    if cashtags:
+        primary_tag = cashtags[0].upper()
+        t = _CASHTAG_RE.sub("", t)
+        t = re.sub(r"[ \t]{2,}", " ", t).strip()
+        t = t.rstrip("，；： ")
+        if t and t[-1] not in "。！？…":
+            t += "。"
+        t = f"{t} {primary_tag}"
+
+    # Ensure punctuation before every newline
+    lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
+    fixed_lines: list[str] = []
+    for idx, ln in enumerate(lines):
+        if idx < len(lines) - 1 and ln[-1] not in "。！？；：，…":
+            ln += "。"
+        fixed_lines.append(ln)
+    t = "\n".join(fixed_lines).strip()
+
+    # Enforce strict <= MAX_WEIGHTED_CHARS
+    while x_weighted_length(t) > MAX_WEIGHTED_CHARS and len(t) > 10:
+        # Preserve trailing cashtag if present
+        m = re.search(r"\s(\$[A-Za-z][A-Za-z0-9._]{0,9})$", t)
+        if m:
+            tag = m.group(1)
+            body = t[: m.start()].rstrip("，。；：！？… ")
+            body = body[:-1].rstrip("，。；：！？… ")
+            t = f"{body}… {tag}"
+        else:
+            t = t.rstrip("，。；：！？… ")[:-1].rstrip("，。；：！？… ") + "…"
+    return t
+
+
+# ---------------------------------------------------------------------------
+# Deduplication state
+# ---------------------------------------------------------------------------
+
+def load_seen() -> dict[str, dict[str, Any]]:
+    if not SEEN_FILE.exists():
+        return {}
+    try:
+        data = json.loads(SEEN_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        print(f"[WARN] Failed to read {SEEN_FILE}: {exc}")
+        return {}
+
+
+def save_seen(seen: dict[str, dict[str, Any]]) -> None:
+    # Keep latest MAX_SEEN entries sorted by timestamp ascending
+    items = sorted(seen.items(), key=lambda kv: str(kv[1].get("ts", "")))
+    trimmed = dict(items[-MAX_SEEN:])
+    SEEN_FILE.write_text(
+        json.dumps(trimmed, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def make_event_id(fingerprint: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", "_", fingerprint).strip("_").lower()
+    digest = hashlib.sha1(fingerprint.encode("utf-8")).hexdigest()[:8]
+    short = (slug[:20] if slug else "event")
+    return f"{short}_{digest}"
+
+
+# ---------------------------------------------------------------------------
+# Gemini Search Grounding + Structured extraction
+# ---------------------------------------------------------------------------
+
+def fetch_and_draft_with_gemini(
+    api_key: str,
+    seen: dict[str, dict[str, Any]],
+    now_bjt: datetime,
+) -> dict[str, Any] | None:
+    if genai is None or types is None:
+        raise RuntimeError("google-genai SDK is not installed. Run: pip install google-genai")
+
+    client = genai.Client(api_key=api_key)
+    model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+
+    recent_titles = [
+        f"- {v.get('title', '')} ({v.get('ts', '')})"
+        for v in list(seen.values())[-15:]
+    ]
+    recent_block = "\n".join(recent_titles) if recent_titles else "（暂无历史记录）"
+
+    prompt = f"""当前北京时间：{now_bjt.strftime('%Y-%m-%d %H:%M')}。
+请你使用 Google Search 实时检索过去 1 小时内（最多放宽至过去 2 小时内刚爆发且仍在发酵的新进展），与以下四大方向相关的**真正具备市场定价影响力的突发重磅消息**：
+1. 美股市场异动、重磅财报或指引突变；
+2. AI 大模型发布、算力链/芯片重大突破或监管政策；
+3. 美联储货币政策、官员重磅讲话、关键宏观数据超预期；
+4. 跨市场重磅财经突发（原油、黄金、美债、地缘冲击）。
+
+以下是最近已推送过的事件，请严格避开“炒冷饭”：
+{recent_block}
+
+【静默跳过红线】：
+如果过去 1 小时内没有真正具备市场定价影响力的重磅新进展，或者属于上述已推送事件的重复报道，请直接只返回：
+```json
+{{"has_news": false, "reason": "简短说明原因"}}
+```
+
+【若有重磅消息，请严格只返回以下 JSON 格式】：
+```json
+{{
+  "has_news": true,
+  "fingerprint": "简短英文或中文事件指纹，如 nvda_q3_guidance_cut",
+  "title": "一句话中文标题（不超过28字）",
+  "facts": "客观事实依据（2-3句，包含具体数据、时间与机构；未获官方确认必须标注据报道/传闻）",
+  "sources": [
+    {{"title": "信源名称", "url": "https://..."}}
+  ],
+  "image_prompt": "Minimalist editorial financial concept illustration prompt in English, 16:9, no text, no logos, no watermarks, clean dark slate and amber aesthetic",
+  "option_a": "方案A：快讯解读型推文",
+  "option_b": "方案B：交易员视角推文"
+}}
+```
+
+【X 推文格式铁律（option_a 与 option_b 必须严格遵守）】：
+1. 单条总加权字符数（中文=2，英文/数字/空格=1）必须控制在 250 以内（绝不超 265）；
+2. 全程使用中文全角标点，换行前必须有标点；
+3. 禁用破折号（——）、禁用 #话题 标签、禁用“你怎么看？”类互动诱饵；
+4. 绝不以 @ 开头；
+5. 美股代码（如 $NVDA、$QQQ）最多只带 1 个，且放在句末；
+6. 严禁编造消息；若引用未获官方文件确认的报道，必须明确写明“据报道”或“据传闻”。
+"""
+
+    response = client.models.generate_content(
+        model=model_name,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            tools=[types.Tool(google_search=types.GoogleSearch())],
+            temperature=0.2,
+        ),
+    )
+
+    raw_text = (response.text or "").strip()
+    if not raw_text:
+        print("[INFO] Gemini returned empty response.")
+        return None
+
+    # Extract JSON block
+    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw_text, re.DOTALL)
+    json_str = m.group(1) if m else raw_text
+    # Fallback: find outermost braces
+    if not json_str.strip().startswith("{"):
+        start = json_str.find("{")
+        end = json_str.rfind("}")
+        if start != -1 and end > start:
+            json_str = json_str[start : end + 1]
+
+    try:
+        data = json.loads(json_str)
+    except json.JSONDecodeError as exc:
+        print(f"[WARN] Failed to parse Gemini JSON: {exc}\nRaw: {raw_text[:500]}")
+        return None
+
+    if not data.get("has_news"):
+        print(f"[SILENT] No qualifying breaking news: {data.get('reason', 'none')}")
+        return None
+
+    # Also harvest grounding metadata URLs if available
+    grounding_urls: list[str] = []
+    try:
+        candidates = getattr(response, "candidates", None) or []
+        if candidates:
+            gm = getattr(candidates[0], "grounding_metadata", None)
+            chunks = getattr(gm, "grounding_chunks", None) or []
+            for ch in chunks:
+                web = getattr(ch, "web", None)
+                uri = getattr(web, "uri", None) if web else None
+                if uri and uri.startswith("http"):
+                    grounding_urls.append(uri)
+    except Exception:
+        pass
+
+    if grounding_urls:
+        data["_grounding_urls"] = grounding_urls
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Image fetching (og:image / twitter:image) + Imagen 3 fallback
+# ---------------------------------------------------------------------------
+
+def _validate_image_bytes(img_bytes: bytes) -> bytes | None:
+    if Image is None:
+        return img_bytes if len(img_bytes) > 10_000 else None
+    try:
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            w, h = im.size
+            if w < MIN_IMG_WIDTH or h < MIN_IMG_HEIGHT:
+                print(f"[IMG] Filtered small image ({w}x{h})")
+                return None
+            # Convert to clean JPEG bytes
+            rgb = im.convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=90)
+            return buf.getvalue()
+    except Exception as exc:
+        print(f"[IMG] Invalid image bytes: {exc}")
+        return None
+
+
+def _download_url(url: str, timeout: int = 12) -> bytes | None:
+    if requests is not None:
+        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=timeout, allow_redirects=True)
+        if resp.status_code == 200:
+            return resp.content
+        return None
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def fetch_og_images(urls: list[str], max_images: int = 2) -> list[bytes]:
+    results: list[bytes] = []
+    seen_img_urls: set[str] = set()
+
+    for page_url in urls:
+        if len(results) >= max_images:
+            break
+        try:
+            html_bytes = _download_url(page_url, timeout=10)
+            if not html_bytes:
+                continue
+            html_text = html_bytes.decode("utf-8", errors="ignore")
+            img_candidates: list[str] = []
+
+            if BeautifulSoup is not None:
+                soup = BeautifulSoup(html_text, "html.parser")
+                for attr, val in [
+                    ("property", "og:image"),
+                    ("name", "twitter:image"),
+                    ("property", "og:image:secure_url"),
+                ]:
+                    tag = soup.find("meta", attrs={attr: val})
+                    if tag and tag.get("content"):
+                        img_candidates.append(tag["content"].strip())
+            else:
+                for pat in [
+                    r'property=["\']og:image["\']\s+content=["\']([^"\']+)["\']',
+                    r'name=["\']twitter:image["\']\s+content=["\']([^"\']+)["\']',
+                ]:
+                    for m in re.finditer(pat, html_text, re.IGNORECASE):
+                        img_candidates.append(m.group(1).strip())
+
+            for img_url in img_candidates:
+                img_url = urllib.parse.urljoin(page_url, img_url)
+                if not img_url.startswith("http") or img_url in seen_img_urls:
+                    continue
+                seen_img_urls.add(img_url)
+                try:
+                    raw = _download_url(img_url, timeout=12)
+                    if not raw:
+                        continue
+                    valid = _validate_image_bytes(raw)
+                    if valid:
+                        results.append(valid)
+                        print(f"[IMG] Fetched OG image from {img_url}")
+                        break
+                except Exception as exc:
+                    print(f"[IMG] Failed to download {img_url}: {exc}")
+        except Exception as exc:
+            print(f"[IMG] Failed to inspect page {page_url}: {exc}")
+
+    return results
+
+
+def generate_imagen_fallback(api_key: str, prompt: str) -> bytes | None:
+    if genai is None or types is None:
+        return None
+    client = genai.Client(api_key=api_key)
+    model_name = os.environ.get("IMAGEN_MODEL", "imagen-3.0-generate-002").strip() or "imagen-3.0-generate-002"
+    full_prompt = (
+        f"{prompt}. Minimalist editorial financial illustration, 16:9 aspect ratio, "
+        "clean composition, no text, no letters, no numbers, no watermark, no logos."
+    )
+    try:
+        res = client.models.generate_images(
+            model=model_name,
+            prompt=full_prompt,
+            config=types.GenerateImagesConfig(
+                number_of_images=1,
+                aspect_ratio="16:9",
+            ),
+        )
+        images = getattr(res, "generated_images", None) or []
+        if not images:
+            return None
+        img_bytes = images[0].image.image_bytes
+        return _validate_image_bytes(img_bytes) or img_bytes
+    except Exception as exc:
+        print(f"[IMG] Imagen fallback failed ({model_name}): {exc}")
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Telegram Bot delivery
+# ---------------------------------------------------------------------------
+
+def send_telegram_alert(
+    bot_token: str,
+    chat_id: str,
+    title: str,
+    now_bjt: datetime,
+    facts: str,
+    sources: list[dict[str, str]],
+    option_a: str,
+    option_b: str,
+    images: list[bytes],
+) -> None:
+    if requests is None:
+        raise RuntimeError("requests is not installed. Run: pip install requests")
+
+    base_url = f"https://api.telegram.org/bot{bot_token}"
+    time_str = now_bjt.strftime("%Y-%m-%d %H:%M BJT")
+    source_lines = []
+    for s in sources[:3]:
+        s_title = html.escape(str(s.get("title") or "信源"))
+        s_url = str(s.get("url") or "").strip()
+        if s_url.startswith("http"):
+            source_lines.append(f'• <a href="{html.escape(s_url)}">{s_title}</a>')
+    sources_html = "\n".join(source_lines) if source_lines else "• 权威财经实时检索"
+
+    caption_html = (
+        f"🚨 <b>{html.escape(title)}</b>\n"
+        f"🕒 {time_str}\n\n"
+        f"<b>客观事实：</b>\n{html.escape(facts)}\n\n"
+        f"<b>信源：</b>\n{sources_html}"
+    )
+    if len(caption_html) > 1000:
+        caption_html = caption_html[:990] + "…"
+
+    # 1. sendMediaGroup if images available
+    if images:
+        media_payload = []
+        files = {}
+        for idx, img_bytes in enumerate(images[:2]):
+            field = f"photo{idx}"
+            item: dict[str, Any] = {
+                "type": "photo",
+                "media": f"attach://{field}",
+            }
+            if idx == 0:
+                item["caption"] = caption_html
+                item["parse_mode"] = "HTML"
+            media_payload.append(item)
+            files[field] = (f"alert_{idx+1}.jpg", img_bytes, "image/jpeg")
+
+        r = requests.post(
+            f"{base_url}/sendMediaGroup",
+            data={"chat_id": chat_id, "media": json.dumps(media_payload, ensure_ascii=False)},
+            files=files,
+            timeout=30,
+        )
+        if not r.ok:
+            print(f"[TG] sendMediaGroup failed ({r.status_code}): {r.text}")
+        else:
+            print(f"[TG] Sent media group ({len(images[:2])} image(s)).")
+
+    # 2. sendMessage with copy-ready <pre> blocks
+    len_a = x_weighted_length(option_a)
+    len_b = x_weighted_length(option_b)
+    msg_html = (
+        f"<b>方案 A（快讯解读型｜{len_a} 字符）：</b>\n"
+        f"<pre>{html.escape(option_a)}</pre>\n\n"
+        f"<b>方案 B（交易员视角｜{len_b} 字符）：</b>\n"
+        f"<pre>{html.escape(option_b)}</pre>"
+    )
+    if not images:
+        msg_html = caption_html + "\n\n" + msg_html
+
+    r2 = requests.post(
+        f"{base_url}/sendMessage",
+        json={
+            "chat_id": chat_id,
+            "text": msg_html,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        },
+        timeout=20,
+    )
+    if not r2.ok:
+        raise RuntimeError(f"Telegram sendMessage failed ({r2.status_code}): {r2.text}")
+    print("[TG] Sent tweet drafts message.")
+
+
+# ---------------------------------------------------------------------------
+# Google Drive archiving (reuses repo's existing OAuth Refresh Token secrets)
+# ---------------------------------------------------------------------------
+
+def _get_oauth_access_token(client_id: str, client_secret: str, refresh_token: str) -> str:
+    body = urllib.parse.urlencode(
+        {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://oauth2.googleapis.com/token",
+        data=body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))["access_token"]
+
+
+def _drive_api_json(url: str, token: str, payload: dict | None = None) -> dict:
+    headers = {"Authorization": f"Bearer {token}"}
+    data = None
+    method = "GET"
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode("utf-8")
+        method = "POST"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _ensure_single_folder_api(token: str, parent_id: str, folder_name: str) -> str:
+    q = (
+        f"name = '{folder_name}' and '{parent_id}' in parents "
+        f"and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+    )
+    url = "https://www.googleapis.com/drive/v3/files?" + urllib.parse.urlencode(
+        {"q": q, "fields": "files(id,name)"}
+    )
+    res = _drive_api_json(url, token)
+    files = res.get("files") or []
+    if files:
+        return files[0]["id"]
+    created = _drive_api_json(
+        "https://www.googleapis.com/drive/v3/files?fields=id",
+        token,
+        payload={
+            "name": folder_name,
+            "mimeType": "application/vnd.google-apps.folder",
+            "parents": [parent_id],
+        },
+    )
+    return created["id"]
+
+
+def _find_file_in_folder(token: str, parent_id: str, file_name: str) -> str | None:
+    q = f"name = '{file_name}' and '{parent_id}' in parents and trashed = false"
+    url = "https://www.googleapis.com/drive/v3/files?" + urllib.parse.urlencode(
+        {"q": q, "fields": "files(id,name)"}
+    )
+    res = _drive_api_json(url, token)
+    files = res.get("files") or []
+    return files[0]["id"] if files else None
+
+
+def _download_drive_file(token: str, file_id: str) -> str:
+    url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _upload_bytes_resumable(
+    token: str,
+    file_name: str,
+    data_bytes: bytes,
+    mime_type: str,
+    parent_id: str,
+    existing_file_id: str | None = None,
+) -> str:
+    if existing_file_id:
+        init_url = f"https://www.googleapis.com/upload/drive/v3/files/{existing_file_id}?uploadType=resumable&fields=id,name"
+        method = "PATCH"
+        meta = {"name": file_name}
+    else:
+        init_url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name"
+        method = "POST"
+        meta = {"name": file_name, "parents": [parent_id]}
+
+    init_req = urllib.request.Request(
+        init_url,
+        data=json.dumps(meta).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": mime_type,
+            "X-Upload-Content-Length": str(len(data_bytes)),
+        },
+        method=method,
+    )
+    with urllib.request.urlopen(init_req, timeout=30) as resp:
+        upload_url = resp.headers["Location"]
+
+    put_req = urllib.request.Request(
+        upload_url,
+        data=data_bytes,
+        headers={"Content-Type": mime_type, "Content-Length": str(len(data_bytes))},
+        method="PUT",
+    )
+    with urllib.request.urlopen(put_req, timeout=120) as resp:
+        return json.loads(resp.read().decode("utf-8")).get("id", "")
+
+
+def archive_to_gdrive(
+    now_bjt: datetime,
+    event_id: str,
+    title: str,
+    facts: str,
+    sources: list[dict[str, str]],
+    option_a: str,
+    option_b: str,
+    images: list[bytes],
+) -> None:
+    client_id = os.environ.get("GDRIVE_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("GDRIVE_CLIENT_SECRET", "").strip()
+    refresh_token = os.environ.get("GDRIVE_REFRESH_TOKEN", "").strip()
+    root_folder_id = os.environ.get("GDRIVE_ROOT_FOLDER_ID", DEFAULT_ROOT_FOLDER_ID).strip() or DEFAULT_ROOT_FOLDER_ID
+
+    if not (client_id and client_secret and refresh_token):
+        print("[GDRIVE] Skipping Drive archive: OAuth credentials not set.")
+        return
+
+    token = _get_oauth_access_token(client_id, client_secret, refresh_token)
+    date_str = now_bjt.strftime("%Y-%m-%d")
+    hhmm = now_bjt.strftime("%H%M")
+    folder_id = root_folder_id
+    for seg in [f"{now_bjt.year}年", f"{now_bjt.month}月", date_str]:
+        folder_id = _ensure_single_folder_api(token, folder_id, seg)
+
+    # Upload images
+    uploaded_img_names: list[str] = []
+    for idx, img_bytes in enumerate(images[:2], start=1):
+        img_name = f"{hhmm}_{event_id}_图{idx}.jpg"
+        _upload_bytes_resumable(token, img_name, img_bytes, "image/jpeg", folder_id)
+        uploaded_img_names.append(img_name)
+        print(f"[GDRIVE] Uploaded image: {img_name}")
+
+    # Append to YYYY-MM-DD_hourly_alerts.md
+    md_name = f"{date_str}_hourly_alerts.md"
+    existing_id = _find_file_in_folder(token, folder_id, md_name)
+    if existing_id:
+        existing_md = _download_drive_file(token, existing_id)
+    else:
+        existing_md = f"# {date_str} 美股/AI/宏观 每小时快讯归档\n\n"
+
+    src_md = "\n".join(
+        f"- [{s.get('title', '信源')}]({s.get('url', '')})"
+        for s in sources[:5]
+        if s.get("url")
+    ) or "- （无外链）"
+    imgs_md = ", ".join(uploaded_img_names) if uploaded_img_names else "无"
+
+    entry = (
+        f"---\n\n"
+        f"## [{now_bjt.strftime('%H:%M')} BJT] {title}\n\n"
+        f"- **事件指纹**：`{event_id}`\n"
+        f"- **配图文件**：{imgs_md}\n\n"
+        f"### 客观事实依据\n{facts}\n\n"
+        f"### 信源\n{src_md}\n\n"
+        f"### 方案 A（快讯解读型｜{x_weighted_length(option_a)} 字符）\n"
+        f"```text\n{option_a}\n```\n\n"
+        f"### 方案 B（交易员视角｜{x_weighted_length(option_b)} 字符）\n"
+        f"```text\n{option_b}\n```\n\n"
+    )
+    updated_md = (existing_md.rstrip() + "\n\n" + entry).encode("utf-8")
+    _upload_bytes_resumable(
+        token,
+        md_name,
+        updated_md,
+        "text/markdown; charset=utf-8",
+        folder_id,
+        existing_file_id=existing_id,
+    )
+    print(f"[GDRIVE] Updated {md_name} in 美股发推/{now_bjt.year}年/{now_bjt.month}月/{date_str}/")
+
+
+# ---------------------------------------------------------------------------
+# Main entrypoint
+# ---------------------------------------------------------------------------
+
+def main() -> int:
+    now_bjt = datetime.now(BJT)
+    print(f"[START] Hourly market pulse run at {now_bjt.strftime('%Y-%m-%d %H:%M:%S BJT')}")
+
+    gemini_api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not gemini_api_key:
+        print("[ERROR] GEMINI_API_KEY is not set.")
+        return 1
+
+    seen = load_seen()
+    result = fetch_and_draft_with_gemini(gemini_api_key, seen, now_bjt)
+    if not result:
+        return 0
+
+    fingerprint = str(result.get("fingerprint") or result.get("title") or "").strip()
+    if not fingerprint:
+        print("[SILENT] Empty event fingerprint, skipping.")
+        return 0
+
+    event_id = make_event_id(fingerprint)
+    if event_id in seen:
+        print(f"[SILENT] Duplicate event skipped: {event_id}")
+        return 0
+
+    title = str(result.get("title") or "美股突发快讯").strip()
+    facts = str(result.get("facts") or "").strip()
+    sources = result.get("sources") if isinstance(result.get("sources"), list) else []
+    option_a = sanitize_tweet(str(result.get("option_a") or ""))
+    option_b = sanitize_tweet(str(result.get("option_b") or ""))
+    image_prompt = str(result.get("image_prompt") or f"Minimalist financial chart abstract about {title}").strip()
+
+    # Collect URLs for OG image scraping
+    candidate_urls = [str(s.get("url") or "").strip() for s in sources if isinstance(s, dict)]
+    candidate_urls.extend(result.get("_grounding_urls") or [])
+    candidate_urls = [u for u in dict.fromkeys(candidate_urls) if u.startswith("http")]
+
+    images = fetch_og_images(candidate_urls, max_images=2)
+    if len(images) < 1:
+        print("[IMG] Less than 1 valid OG image found, invoking Imagen fallback...")
+        gen_img = generate_imagen_fallback(gemini_api_key, image_prompt)
+        if gen_img:
+            images.append(gen_img)
+
+    print(f"[INFO] Final image count: {len(images)}")
+    print(f"[INFO] Option A ({x_weighted_length(option_a)}): {option_a}")
+    print(f"[INFO] Option B ({x_weighted_length(option_b)}): {option_b}")
+
+    # Deliver to Telegram
+    tg_token = os.environ.get("TG_BOT_TOKEN", "").strip()
+    tg_chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+    if tg_token and tg_chat_id:
+        send_telegram_alert(
+            bot_token=tg_token,
+            chat_id=tg_chat_id,
+            title=title,
+            now_bjt=now_bjt,
+            facts=facts,
+            sources=sources,
+            option_a=option_a,
+            option_b=option_b,
+            images=images,
+        )
+    else:
+        print("[TG] Skipping Telegram: TG_BOT_TOKEN or TG_CHAT_ID not set.")
+
+    # Archive to Google Drive
+    try:
+        archive_to_gdrive(
+            now_bjt=now_bjt,
+            event_id=event_id,
+            title=title,
+            facts=facts,
+            sources=sources,
+            option_a=option_a,
+            option_b=option_b,
+            images=images,
+        )
+    except Exception as exc:
+        print(f"[GDRIVE] Archive error (non-fatal): {exc}")
+
+    # Record event in seen_events.json
+    seen[event_id] = {
+        "title": title,
+        "fingerprint": fingerprint,
+        "ts": now_bjt.isoformat(),
+    }
+    save_seen(seen)
+    print(f"[DONE] Saved event {event_id} to {SEEN_FILE}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
