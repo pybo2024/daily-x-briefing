@@ -718,7 +718,7 @@ def main() -> int:
     now_bjt = datetime.now(BJT)
     print(f"[START] Hourly market pulse run at {now_bjt.strftime('%Y-%m-%d %H:%M:%S BJT')}")
 
-       test_mode = os.environ.get("TEST_MODE", "").strip().lower() in {"1", "true", "yes"}
+    test_mode = os.environ.get("TEST_MODE", "").strip().lower() in {"1", "true", "yes"}
     if test_mode:
         print("[TEST_MODE] Running simulated alert test (skipping seen_events.json update).")
         title = "【模拟测试】新 Bot 端到端推送验证"
