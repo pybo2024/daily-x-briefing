@@ -17,6 +17,7 @@ import re
 import secrets
 from typing import Any
 from urllib.parse import urlencode
+import urllib.request
 
 import httpx
 import uvicorn
