@@ -162,6 +162,56 @@ def _github_headers() -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+def _fetch_via_fxtwitter(screen_name: str, tweet_id: str) -> str | None:
+    """Fallback fetcher using api.fxtwitter.com when X syndication is unavailable."""
+    handle = screen_name.strip() if screen_name and screen_name != "i" else "i"
+    api_url = f"https://api.fxtwitter.com/{handle}/status/{tweet_id}"
+    req = urllib.request.Request(
+        api_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; XWorkflowHub/1.0)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+    tw = payload.get("tweet") if isinstance(payload, dict) else None
+    if not isinstance(tw, dict) or not tw.get("text"):
+        return None
+
+    author = (tw.get("author") or {}).get("screen_name") or handle
+    created = tw.get("created_at") or "?"
+    likes = tw.get("likes")
+    fav_suffix = f" · ♥ {likes}" if isinstance(likes, int) else ""
+    lines = [
+        f"[x-thread] @{author} / 1 post (fxtwitter fallback) / start={tweet_id}",
+        "",
+        f"1. {tweet_id} · {created}{fav_suffix}",
+        tw.get("text", ""),
+    ]
+
+    media = tw.get("media") or {}
+    photos = media.get("photos") or []
+    for idx, ph in enumerate(photos, 1):
+        if isinstance(ph, dict) and ph.get("url"):
+            lines.append(f"[photo {idx}] {ph['url']}")
+
+    quote = tw.get("quote")
+    if isinstance(quote, dict) and quote.get("text"):
+        q_author = (quote.get("author") or {}).get("screen_name") or "?"
+        q_id = quote.get("id") or ""
+        q_created = quote.get("created_at") or "?"
+        lines.extend([
+            "",
+            "[x-thread] quoted by the thread:",
+            f"- @{q_author} ({q_id} · {q_created}):",
+            quote.get("text", ""),
+        ])
+
+    return "\n".join(lines)
+
+
 @mcp.tool()
 async def fetch_x_post(url: str, mode: str = "thread") -> str:
     """Fetch an X (Twitter) post, full author thread, long-form Note, X Article, quoted posts, and public replies.
@@ -173,12 +223,15 @@ async def fetch_x_post(url: str, mode: str = "thread") -> str:
     target = x_thread.status_target(url.strip())
     if target is None:
         return f"错误：无效的 X/Twitter 链接或推文 ID: {url}"
-    _, start_id = target
+    screen_name, start_id = target
 
     def _run() -> str:
         if mode == "post":
             j = x_thread.SYND.fetch(start_id)
             if not j or "__status" in j:
+                fb = _fetch_via_fxtwitter(screen_name, start_id)
+                if fb:
+                    return fb
                 return f"错误：推文 {start_id} 无法通过公开接口获取（可能已删除、私密或受限）。"
             p = x_thread.to_tweet(j)
             lines = [
@@ -194,6 +247,9 @@ async def fetch_x_post(url: str, mode: str = "thread") -> str:
         try:
             thread = x_thread.build(start_id)
         except LookupError:
+            fb = _fetch_via_fxtwitter(screen_name, start_id)
+            if fb:
+                return fb
             return f"错误：推文 {start_id} 无法通过公开接口获取（可能已删除、私密或受限）。"
         return x_thread.render(thread)
 
