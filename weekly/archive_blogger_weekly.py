@@ -116,13 +116,13 @@ def extract_media_urls(item: dict) -> list[tuple[str, str]]:
     """Return list of (media_type, media_url_https) attached to a tweet."""
     ext = item.get("extendedEntities") or {}
     ent = item.get("entities") or {}
-    raw = ext.get("media") or ent.get("media") or []
+    raw = item.get("media") or ext.get("media") or ent.get("media") or []
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     for m in raw:
         if not isinstance(m, dict):
             continue
-        url = (m.get("media_url_https") or m.get("media_url") or "").strip()
+        url = (m.get("mediaUrl") or m.get("media_url_https") or m.get("media_url") or "").strip()
         if url and url not in seen:
             seen.add(url)
             out.append((str(m.get("type") or "photo"), url))
