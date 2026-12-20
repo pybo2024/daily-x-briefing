@@ -1,0 +1,51 @@
+name: Hourly Market Pulse
+
+on:
+  schedule:
+    # 06:00 - 21:00 UTC = 14:00 - 05:00 Beijing Time (hourly, 16 runs/day)
+    - cron: '0 6-21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-hourly-pulse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install google-genai pillow requests beautifulsoup4
+
+      - name: Run hourly market pulse
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          GDRIVE_ROOT_FOLDER_ID: ${{ secrets.GDRIVE_ROOT_FOLDER_ID }}
+        run: python3 hourly_pulse/run_hourly.py
+
+      - name: Commit updated seen_events.json
+        run: |
+          if git diff --quiet hourly_pulse/seen_events.json; then
+            echo "No changes to seen_events.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hourly_pulse/seen_events.json
+          git commit -m "chore(hourly-pulse): update seen_events.json [skip ci]"
+          git push
