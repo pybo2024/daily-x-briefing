@@ -244,8 +244,8 @@ def fetch_and_draft_with_gemini(
     {{"title": "信源名称", "url": "https://..."}}
   ],
   "image_prompt": "Minimalist editorial financial concept illustration prompt in English, 16:9, no text, no logos, no watermarks, clean dark slate and amber aesthetic",
-  "option_a": "方案A：快讯解读型推文",
-  "option_b": "方案B：交易员视角推文"
+  "option_a": "在此填写直接可发布的完整中文推文（80至120字，不要写“方案A”等前缀）。要求：先交代突发事实与关键数据，再点明对美股或相关板块的定价影响。",
+  "option_b": "在此填写直接可发布的完整中文推文（80至120字，不要写“方案B”等前缀）。要求：从交易员视角点出情绪变化、关键验证点与风险控制思路。"
 }}
 ```
 
@@ -759,7 +759,7 @@ def main() -> int:
         except Exception as exc:
             print(f"[GDRIVE] Archive error (non-fatal): {exc}")
         return 0
-       
+
     gemini_api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not gemini_api_key:
         print("[ERROR] GEMINI_API_KEY is not set.")
@@ -786,6 +786,13 @@ def main() -> int:
     option_a = sanitize_tweet(str(result.get("option_a") or ""))
     option_b = sanitize_tweet(str(result.get("option_b") or ""))
     image_prompt = str(result.get("image_prompt") or f"Minimalist financial chart abstract about {title}").strip()
+
+    # Guardrail: reject echoed placeholders or overly short drafts
+    bad_markers = ("快讯解读型推文", "交易员视角推文", "在此填写直接可发布")
+    for label, draft in (("option_a", option_a), ("option_b", option_b)):
+        if x_weighted_length(draft) < 60 or any(m in draft for m in bad_markers):
+            print(f"[SILENT] Invalid or placeholder {label} ({x_weighted_length(draft)} chars): {draft!r}")
+            return 0
 
     # Collect URLs for OG image scraping
     candidate_urls = [str(s.get("url") or "").strip() for s in sources if isinstance(s, dict)]
