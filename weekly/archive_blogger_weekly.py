@@ -481,6 +481,20 @@ def main() -> None:
     status = drive_upload_or_update(access_token, folder_id, out_path)
     print(f"[Archive] Google Drive {folder_name}/ ({folder_id}) -> {out_path.name} ({status})")
 
+    img_count = sum(len(v) for v in tweet_images.values())
+    summary_path = out_dir / "archive_summary.jsonl"
+    rec = {
+        "handle": handle,
+        "folder": folder_name,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "tweets": len(items),
+        "images": img_count,
+        "run_id": os.environ.get("GITHUB_RUN_ID", "").strip() or "manual",
+    }
+    with summary_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
 
 if __name__ == "__main__":
     main()

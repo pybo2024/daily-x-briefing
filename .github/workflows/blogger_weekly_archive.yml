@@ -60,6 +60,14 @@ jobs:
               --end-date "$END_DATE"
           done
 
+      - name: Update weekly archive log in Drive (in-place)
+        if: always()
+        env:
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+        run: python3 weekly/update_archive_log.py
+
       - name: Upload Markdown artifact
         if: always()
         uses: actions/upload-artifact@v4
