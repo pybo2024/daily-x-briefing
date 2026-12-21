@@ -209,7 +209,7 @@ def fetch_and_draft_with_gemini(
         raise RuntimeError("google-genai SDK is not installed. Run: pip install google-genai")
 
     client = genai.Client(api_key=api_key)
-    model_name = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    model_name = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 
     recent_titles = [
         f"- {v.get('title', '')} ({v.get('ts', '')})"
