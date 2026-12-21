@@ -501,6 +501,17 @@ def send_telegram_alert(
         f"<b>方案 B（交易员视角｜{len_b} 字符）：</b>\n"
         f"<pre>{html.escape(option_b)}</pre>"
     )
+    reply_urls = [
+        str(s.get("url") or "").strip()
+        for s in sources[:2]
+        if str(s.get("url") or "").strip().startswith("http")
+    ]
+    if reply_urls:
+        reply_text = "信源：\n" + "\n".join(reply_urls)
+        msg_html += (
+            f"\n\n<b>信源链接（建议贴评论区首评）：</b>\n"
+            f"<pre>{html.escape(reply_text)}</pre>"
+        )
     if not images:
         msg_html = caption_html + "\n\n" + msg_html
 
