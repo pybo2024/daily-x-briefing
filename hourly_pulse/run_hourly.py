@@ -292,8 +292,9 @@ def fetch_and_draft_with_gemini(
         print(f"[SILENT] No qualifying breaking news: {data.get('reason', 'none')}")
         return None
 
-    # Also harvest grounding metadata URLs if available
+    # Harvest REAL grounding metadata URLs & titles from Google Search
     grounding_urls: list[str] = []
+    grounding_sources: list[dict[str, str]] = []
     try:
         candidates = getattr(response, "candidates", None) or []
         if candidates:
@@ -302,13 +303,19 @@ def fetch_and_draft_with_gemini(
             for ch in chunks:
                 web = getattr(ch, "web", None)
                 uri = getattr(web, "uri", None) if web else None
+                wtitle = getattr(web, "title", None) if web else None
                 if uri and uri.startswith("http"):
                     grounding_urls.append(uri)
+                    grounding_sources.append({
+                        "title": str(wtitle or "权威信源").strip(),
+                        "url": uri.strip(),
+                    })
     except Exception:
         pass
 
     if grounding_urls:
         data["_grounding_urls"] = grounding_urls
+        data["_grounding_sources"] = grounding_sources
     return data
 
 
@@ -431,6 +438,62 @@ def generate_imagen_fallback(api_key: str, prompt: str) -> bytes | None:
 # ---------------------------------------------------------------------------
 # Telegram Bot delivery
 # ---------------------------------------------------------------------------
+
+def _resolve_and_check_url(url: str, timeout: int = 8) -> str | None:
+    """Resolve redirects and reject explicit 404/410/400 dead links.
+    Note: 403/429/503 (e.g., bot protection on news sites) are kept as-is.
+    """
+    if not url.startswith("http"):
+        return None
+    if requests is None:
+        return url
+    try:
+        resp = requests.get(
+            url,
+            headers={"User-Agent": USER_AGENT},
+            timeout=timeout,
+            allow_redirects=True,
+            stream=True,
+        )
+        final_url = resp.url or url
+        status = resp.status_code
+        resp.close()
+        if status in (400, 404, 410):
+            print(f"[SRC] Dropped dead link ({status}): {final_url}")
+            return None
+        return final_url
+    except Exception as exc:
+        print(f"[SRC] Check failed ({exc}) for {url}")
+        return None
+
+
+def _verify_sources(
+    grounding_sources: list[dict[str, str]],
+    model_sources: list[dict[str, str]],
+    max_sources: int = 3,
+) -> list[dict[str, str]]:
+    """Prefer real Google Search grounding URLs; filter out broken/404 links."""
+    verified: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for candidate_list, label in ((grounding_sources, "grounding"), (model_sources, "model")):
+        for s in candidate_list:
+            if len(verified) >= max_sources:
+                return verified
+            if not isinstance(s, dict):
+                continue
+            url = str(s.get("url") or "").strip()
+            title = str(s.get("title") or "权威信源").strip()
+            if not url or url in seen_urls:
+                continue
+            final_url = _resolve_and_check_url(url)
+            if not final_url or final_url in seen_urls:
+                continue
+            seen_urls.add(url)
+            seen_urls.add(final_url)
+            verified.append({"title": title, "url": final_url})
+            print(f"[SRC] Verified ({label}): {final_url}")
+    return verified
+
 
 def send_telegram_alert(
     bot_token: str,
@@ -793,7 +856,11 @@ def main() -> int:
 
     title = str(result.get("title") or "美股突发快讯").strip()
     facts = str(result.get("facts") or "").strip()
-    sources = result.get("sources") if isinstance(result.get("sources"), list) else []
+    # Prefer real Google Search grounding sources over model-generated JSON URLs,
+    # and drop any URL that returns 404/410 so broken links are never sent.
+    raw_grounding = result.get("_grounding_sources") if isinstance(result.get("_grounding_sources"), list) else []
+    raw_model = result.get("sources") if isinstance(result.get("sources"), list) else []
+    sources = _verify_sources(raw_grounding, raw_model, max_sources=3)
     option_a = sanitize_tweet(str(result.get("option_a") or ""))
     option_b = sanitize_tweet(str(result.get("option_b") or ""))
     image_prompt = str(result.get("image_prompt") or f"Minimalist financial chart abstract about {title}").strip()
