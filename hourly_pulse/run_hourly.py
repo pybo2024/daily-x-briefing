@@ -223,6 +223,7 @@ def fetch_and_draft_with_gemini(
 2. AI 大模型发布、算力链/芯片重大突破或监管政策；
 3. 美联储货币政策、官员重磅讲话、关键宏观数据超预期；
 4. 跨市场重磅财经突发（原油、黄金、美债、地缘冲击）。
+同时请额外检索 X（`site:x.com`）上权威财经与科技媒体账号（如 `Reuters`、`Bloomberg`、`WSJ`、`CNBC`、`FirstSquawk`、`DeItaone`、`KobeissiLetter`、`OpenAI`、`nvidia`）关于该事件的最新原推链接（必须是真实搜到的 `/status/数字ID` 链接，绝不要编造）。
 
 以下是最近已推送过的事件，请严格避开“炒冷饭”：
 {recent_block}
@@ -439,6 +440,34 @@ def generate_imagen_fallback(api_key: str, prompt: str) -> bytes | None:
 # Telegram Bot delivery
 # ---------------------------------------------------------------------------
 
+_X_STATUS_RE = re.compile(r"^https?://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/(\d+)", re.IGNORECASE)
+
+
+def _verify_x_status_url(url: str, timeout: int = 8) -> tuple[str, str] | None:
+    """Verify an X/Twitter status URL really exists via public oEmbed API (no login needed)."""
+    m = _X_STATUS_RE.match(url.strip())
+    if not m or requests is None:
+        return None
+    handle, status_id = m.group(1), m.group(2)
+    canonical = f"https://x.com/{handle}/status/{status_id}"
+    try:
+        resp = requests.get(
+            "https://publish.twitter.com/oembed",
+            params={"url": canonical, "omit_script": "1"},
+            headers={"User-Agent": USER_AGENT},
+            timeout=timeout,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            author = str(data.get("author_name") or handle).strip()
+            return canonical, f"X @{handle} ({author})"
+        print(f"[SRC] X oEmbed rejected ({resp.status_code}): {canonical}")
+        return None
+    except Exception as exc:
+        print(f"[SRC] X oEmbed check failed ({exc}): {canonical}")
+        return None
+
+
 def _resolve_and_check_url(url: str, timeout: int = 8) -> str | None:
     """Resolve redirects and reject explicit 404/410/400 dead links.
     Note: 403/429/503 (e.g., bot protection on news sites) are kept as-is.
@@ -472,27 +501,45 @@ def _verify_sources(
     model_sources: list[dict[str, str]],
     max_sources: int = 3,
 ) -> list[dict[str, str]]:
-    """Prefer real Google Search grounding URLs; filter out broken/404 links."""
-    verified: list[dict[str, str]] = []
+    """Prefer real Google Search grounding URLs; prioritize verified X news tweet links first."""
+    x_verified: list[dict[str, str]] = []
+    web_verified: list[dict[str, str]] = []
     seen_urls: set[str] = set()
     for candidate_list, label in ((grounding_sources, "grounding"), (model_sources, "model")):
         for s in candidate_list:
-            if len(verified) >= max_sources:
-                return verified
+            if len(x_verified) + len(web_verified) >= max_sources * 2:
+                break
             if not isinstance(s, dict):
                 continue
             url = str(s.get("url") or "").strip()
             title = str(s.get("title") or "权威信源").strip()
             if not url or url in seen_urls:
                 continue
+            # If it's an X status URL directly, verify via oEmbed
+            if _X_STATUS_RE.match(url):
+                res = _verify_x_status_url(url)
+                if res and res[0] not in seen_urls:
+                    canonical, x_title = res
+                    seen_urls.update((url, canonical))
+                    x_verified.append({"title": x_title, "url": canonical})
+                    print(f"[SRC] Verified X ({label}): {canonical}")
+                continue
+            # Otherwise resolve redirects (in case grounding redirect points to x.com)
             final_url = _resolve_and_check_url(url)
             if not final_url or final_url in seen_urls:
                 continue
-            seen_urls.add(url)
-            seen_urls.add(final_url)
-            verified.append({"title": title, "url": final_url})
-            print(f"[SRC] Verified ({label}): {final_url}")
-    return verified
+            if _X_STATUS_RE.match(final_url):
+                res = _verify_x_status_url(final_url)
+                if res and res[0] not in seen_urls:
+                    canonical, x_title = res
+                    seen_urls.update((url, final_url, canonical))
+                    x_verified.append({"title": x_title, "url": canonical})
+                    print(f"[SRC] Verified X redirect ({label}): {canonical}")
+                continue
+            seen_urls.update((url, final_url))
+            web_verified.append({"title": title, "url": final_url})
+            print(f"[SRC] Verified web ({label}): {final_url}")
+    return (x_verified + web_verified)[:max_sources]
 
 
 def send_telegram_alert(
