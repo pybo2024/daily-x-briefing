@@ -72,4 +72,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: blogger-weekly-archive-${{ github
+          name: blogger-weekly-archive-${{ github.run_number }}
+          path: output/*.md
+          retention-days: 14
