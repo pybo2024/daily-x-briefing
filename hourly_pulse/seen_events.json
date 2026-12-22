@@ -18,5 +18,10 @@
     "title": "Anthropic纳入纳指百强首日重挫近12%，两万亿市值告急",
     "fingerprint": "anthropic_nasdaq100_debut_selloff",
     "ts": "2026-12-22T02:01:44.282462+08:00"
+  },
+  "intel_secures_china__38babb4a": {
+    "title": "英特尔获中国超200万颗AI芯片采购承诺，潜在规模达200亿美元",
+    "fingerprint": "intel_secures_china_ai_chip_commitments",
+    "ts": "2026-12-22T17:01:27.439196+08:00"
   }
 }
