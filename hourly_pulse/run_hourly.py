@@ -613,13 +613,13 @@ def send_telegram_alert(
     )
     reply_urls = [
         str(s.get("url") or "").strip()
-        for s in sources[:2]
-        if str(s.get("url") or "").strip().startswith("http")
-    ]
+        for s in sources
+        if _X_STATUS_RE.match(str(s.get("url") or "").strip())
+    ][:1]
     if reply_urls:
-        reply_text = "信源：\n" + "\n".join(reply_urls)
+        reply_text = reply_urls[0]
         msg_html += (
-            f"\n\n<b>信源链接（建议贴评论区首评）：</b>\n"
+            f"\n\n<b>信源原推（建议贴评论区首评）：</b>\n"
             f"<pre>{html.escape(reply_text)}</pre>"
         )
     if not images:
