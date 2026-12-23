@@ -542,6 +542,48 @@ def _verify_sources(
     return (x_verified + web_verified)[:max_sources]
 
 
+APIFY_ACTOR_ID = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest"
+_MEDIA_HANDLES_QUERY = (
+    "(from:Reuters OR from:Bloomberg OR from:WSJ OR from:CNBC "
+    "OR from:FirstSquawk OR from:DeItaone OR from:KobeissiLetter OR from:zerohedge)"
+)
+
+
+def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[str, str] | None:
+    """Search X directly via Apify for a fresh authoritative media tweet matching the event."""
+    if not apify_token or not query_keywords.strip():
+        return None
+    kw = " ".join(query_keywords.strip().split()[:5])
+    search_term = f"{_MEDIA_HANDLES_QUERY} {kw} -filter:replies"
+    url = f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items?timeout=45"
+    payload = json.dumps({
+        "searchTerms": [search_term],
+        "maxItems": 5,
+        "queryType": "Latest",
+    }).encode("utf-8")
+    try:
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Authorization": f"Bearer {apify_token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=55) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        for it in rows or []:
+            tid = str(it.get("id") or "").strip()
+            author = it.get("author") or {}
+            handle = str(author.get("userName") or it.get("username") or "").strip()
+            if tid.isdigit() and handle:
+                canonical = f"https://x.com/{handle}/status/{tid}"
+                print(f"[SRC] Found live X media post via Apify: {canonical}")
+                return {"title": f"X @{handle}", "url": canonical}
+        print(f"[SRC] Apify returned no matching media tweets for: {kw!r}")
+    except Exception as exc:
+        print(f"[SRC] Apify X search failed ({exc})")
+    return None
+
+
 def send_telegram_alert(
     bot_token: str,
     chat_id: str,
