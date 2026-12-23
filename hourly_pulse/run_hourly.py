@@ -611,17 +611,6 @@ def send_telegram_alert(
         f"<b>方案 B（交易员视角｜{len_b} 字符）：</b>\n"
         f"<pre>{html.escape(option_b)}</pre>"
     )
-    reply_urls = [
-        str(s.get("url") or "").strip()
-        for s in sources
-        if _X_STATUS_RE.match(str(s.get("url") or "").strip())
-    ][:1]
-    if reply_urls:
-        reply_text = reply_urls[0]
-        msg_html += (
-            f"\n\n<b>信源原推（建议贴评论区首评）：</b>\n"
-            f"<pre>{html.escape(reply_text)}</pre>"
-        )
     if not images:
         msg_html = caption_html + "\n\n" + msg_html
 
@@ -918,6 +907,37 @@ def main() -> int:
         if x_weighted_length(draft) < 60 or any(m in draft for m in bad_markers):
             print(f"[SILENT] Invalid or placeholder {label} ({x_weighted_length(draft)} chars): {draft!r}")
             return 0
+
+    # If a verified X original post URL is available, append it directly to Option A & B
+    # (in-platform X links don't hurt reach like external links and render as quote cards).
+    x_source_url = next(
+        (
+            str(s.get("url") or "").strip()
+            for s in sources
+            if _X_STATUS_RE.match(str(s.get("url") or "").strip())
+        ),
+        "",
+    )
+    if x_source_url:
+        def _attach_x_url(text: str, url: str) -> str:
+            t = text.strip()
+            if url in t:
+                return t
+            combined = f"{t}\n{url}"
+            while x_weighted_length(combined) > MAX_WEIGHTED_CHARS and len(t) > 10:
+                m = re.search(r"\s(\$[A-Za-z][A-Za-z0-9._]{0,9})$", t)
+                if m:
+                    tag = m.group(1)
+                    body = t[: m.start()].rstrip("，。；：！？… ")
+                    body = body[:-1].rstrip("，。；：！？… ")
+                    t = f"{body}… {tag}"
+                else:
+                    t = t.rstrip("，。；：！？… ")[:-1].rstrip("，。；：！？… ") + "…"
+                combined = f"{t}\n{url}"
+            return combined
+
+        option_a = _attach_x_url(option_a, x_source_url)
+        option_b = _attach_x_url(option_b, x_source_url)
 
     # Collect URLs for OG image scraping
     candidate_urls = [str(s.get("url") or "").strip() for s in sources if isinstance(s, dict)]
