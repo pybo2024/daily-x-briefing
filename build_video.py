@@ -35,26 +35,38 @@ def _run_ffmpeg(args: list[str]) -> None:
         raise RuntimeError(f"FFmpeg failed:\n{proc.stderr[-1500:]}")
 
 
+SLIDE_AUDIO_LEAD_IN_SEC = 0.20
+
+
 def _build_slide_clip(
     stage_pngs: list[Path],
     audio_mp3: Path,
     duration: float,
     out_mp4: Path,
-) -> None:
-    """Create one slide video clip with staged card reveals and audio."""
+    lead_in_sec: float = SLIDE_AUDIO_LEAD_IN_SEC,
+) -> float:
+    """Create one slide video clip with snappy card reveals and synced audio."""
+    clip_duration = duration + lead_in_sec
     num_stages = len(stage_pngs)
-    # Allocate reveal steps over the first ~2.4s (or 45% of slide duration)
-    reveal_window = min(2.4, duration * 0.45)
+    # Reveal cards quickly over the first ~1.2s (or 25% of clip duration) so cards stay ahead of voice
+    reveal_window = min(1.2, clip_duration * 0.25)
     step_dur = reveal_window / max(num_stages - 1, 1)
 
     concat_txt = out_mp4.with_suffix(".txt")
     lines: list[str] = []
     for idx, png in enumerate(stage_pngs):
-        d = step_dur if idx < num_stages - 1 else max(0.5, duration - step_dur * (num_stages - 1))
+        d = step_dur if idx < num_stages - 1 else max(0.5, clip_duration - step_dur * (num_stages - 1))
         lines.append(f"file '{png.as_posix()}'\n")
         lines.append(f"duration {d:.4f}\n")
     lines.append(f"file '{stage_pngs[-1].as_posix()}'\n")
     concat_txt.write_text("".join(lines), encoding="utf-8")
+
+    lead_in_ms = max(0, int(round(lead_in_sec * 1000)))
+    af_filters = []
+    if lead_in_ms > 0:
+        af_filters.append(f"adelay={lead_in_ms}:all=1")
+    af_filters.append(f"apad=whole_dur={clip_duration:.4f}")
+    af_filters.append("aresample=async=1:first_pts=0")
 
     _run_ffmpeg(
         [
@@ -68,6 +80,10 @@ def _build_slide_clip(
             str(audio_mp3),
             "-vf",
             "fps=30,format=yuv420p",
+            "-af",
+            ",".join(af_filters),
+            "-t",
+            f"{clip_duration:.4f}",
             "-c:v",
             "libx264",
             "-preset",
@@ -78,10 +94,10 @@ def _build_slide_clip(
             "aac",
             "-b:a",
             "192k",
-            "-shortest",
             str(out_mp4),
         ]
     )
+    return clip_duration
 
 
 def build_video(
@@ -136,11 +152,13 @@ def build_video(
         zip(slide_stages, audio_segments)
     ):
         clip_path = clips_dir / f"clip_{idx:02d}.mp4"
-        _build_slide_clip(stages, mp3_path, dur, clip_path)
+        clip_dur = _build_slide_clip(stages, mp3_path, dur, clip_path)
         clip_paths.append(clip_path)
         for s, e, txt in rel_cues:
-            global_cues.append((time_offset + s, time_offset + e, txt))
-        time_offset += dur
+            global_cues.append(
+                (time_offset + SLIDE_AUDIO_LEAD_IN_SEC + s, time_offset + SLIDE_AUDIO_LEAD_IN_SEC + e, txt)
+            )
+        time_offset += clip_dur
 
     # X non-Premium video limit is 140s (2m20s); leave 5s safety margin to avoid unnecessary speedup
     max_x_seconds = 135.0
@@ -174,21 +192,34 @@ def build_video(
 
     ass_path = write_ass_subtitles(global_cues, work_dir / "subtitles.ass")
 
-    concat_list = work_dir / "clips_concat.txt"
-    concat_list.write_text(
-        "".join(f"file '{p.as_posix()}'\n" for p in clip_paths), encoding="utf-8"
-    )
     merged_raw = work_dir / "merged_raw.mp4"
+    concat_inputs: list[str] = []
+    filter_parts: list[str] = []
+    for i, p in enumerate(clip_paths):
+        concat_inputs.extend(["-i", str(p)])
+        filter_parts.append(f"[{i}:v:0][{i}:a:0]")
+    concat_filter = "".join(filter_parts) + f"concat=n={len(clip_paths)}:v=1:a=1[v][a]"
     _run_ffmpeg(
         [
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(concat_list),
-            "-c",
-            "copy",
+            *concat_inputs,
+            "-filter_complex",
+            concat_filter,
+            "-map",
+            "[v]",
+            "-map",
+            "[a]",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "19",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
             str(merged_raw),
         ]
     )
