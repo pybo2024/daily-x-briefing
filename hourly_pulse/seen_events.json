@@ -73,5 +73,10 @@
     "title": "LME再施紧急干预，铝现货溢价上限腰斩至0.25%遏制逼空",
     "fingerprint": "lme_cuts_aluminum_backwardation_cap_to_025_amid_squeeze",
     "ts": "2026-12-25T01:01:25.613531+08:00"
+  },
+  "trump_signs_chip_exp_4328fb7c": {
+    "title": "特朗普确认将签署芯片出口管制法案且不予否决",
+    "fingerprint": "trump_signs_chip_export_controls_bill",
+    "ts": "2026-12-25T03:01:29.486443+08:00"
   }
 }
