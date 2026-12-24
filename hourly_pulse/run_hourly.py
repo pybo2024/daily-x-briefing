@@ -543,44 +543,56 @@ def _verify_sources(
 
 
 APIFY_ACTOR_ID = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest"
-_MEDIA_HANDLES_QUERY = (
-    "(from:Reuters OR from:Bloomberg OR from:WSJ OR from:CNBC "
-    "OR from:FirstSquawk OR from:DeItaone OR from:KobeissiLetter OR from:zerohedge)"
+_MEDIA_HANDLES_PRIMARY = (
+    "(from:Reuters OR from:business OR from:markets OR from:Bloomberg "
+    "OR from:WSJ OR from:CNBC OR from:FirstSquawk OR from:DeItaone "
+    "OR from:KobeissiLetter OR from:zerohedge OR from:FT)"
 )
 
 
-def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[str, str] | None:
-    """Search X directly via Apify for a fresh authoritative media tweet matching the event."""
-    if not apify_token or not query_keywords.strip():
-        return None
-    kw = " ".join(query_keywords.strip().split()[:5])
-    search_term = f"{_MEDIA_HANDLES_QUERY} {kw} -filter:replies"
-    url = f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items?timeout=45"
+def _apify_query_once(apify_token: str, search_term: str) -> dict[str, str] | None:
+    url = f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items?timeout=35"
     payload = json.dumps({
         "searchTerms": [search_term],
         "maxItems": 5,
         "queryType": "Latest",
     }).encode("utf-8")
-    try:
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            headers={"Authorization": f"Bearer {apify_token}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=55) as resp:
-            rows = json.loads(resp.read().decode("utf-8"))
-        for it in rows or []:
-            tid = str(it.get("id") or "").strip()
-            author = it.get("author") or {}
-            handle = str(author.get("userName") or it.get("username") or "").strip()
-            if tid.isdigit() and handle:
-                canonical = f"https://x.com/{handle}/status/{tid}"
-                print(f"[SRC] Found live X media post via Apify: {canonical}")
-                return {"title": f"X @{handle}", "url": canonical}
-        print(f"[SRC] Apify returned no matching media tweets for: {kw!r}")
-    except Exception as exc:
-        print(f"[SRC] Apify X search failed ({exc})")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Authorization": f"Bearer {apify_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        rows = json.loads(resp.read().decode("utf-8"))
+    for it in rows or []:
+        tid = str(it.get("id") or "").strip()
+        author = it.get("author") or {}
+        handle = str(author.get("userName") or it.get("username") or "").strip()
+        if tid.isdigit() and handle:
+            canonical = f"https://x.com/{handle}/status/{tid}"
+            print(f"[SRC] Found live X media post via Apify: {canonical}")
+            return {"title": f"X @{handle}", "url": canonical}
+    return None
+
+
+def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[str, str] | None:
+    """Search X directly via Apify using a 2-stage query (strict -> 2-keyword fallback)."""
+    if not apify_token or not query_keywords.strip():
+        return None
+    words = query_keywords.strip().split()
+    candidates = [" ".join(words[:3])]
+    if len(words) > 2:
+        candidates.append(" ".join(words[:2]))
+    for kw in candidates:
+        search_term = f"{_MEDIA_HANDLES_PRIMARY} {kw} -filter:replies"
+        try:
+            hit = _apify_query_once(apify_token, search_term)
+            if hit:
+                return hit
+            print(f"[SRC] Apify returned no matching media tweets for: {kw!r}")
+        except Exception as exc:
+            print(f"[SRC] Apify X search failed for {kw!r} ({exc})")
     return None
 
 
