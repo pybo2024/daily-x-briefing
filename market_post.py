@@ -14,6 +14,7 @@ from fetch_market import (
     now_et,
 )
 from post_to_x import X_MAX_WEIGHTED_CHARS, _truncate_weighted, post_image_to_x, x_weighted_length
+from post_to_telegram import send_photo_to_telegram
 from render_market_card import render_market_card
 
 
@@ -162,6 +163,10 @@ def main() -> None:
             dry_run=args.dry_run,
             skip_if_unconfigured=args.skip_if_unconfigured,
         )
+
+    # Premarket card (image only) is also pushed to Telegram.
+    if args.post_to_x and session == "premarket":
+        send_photo_to_telegram(card_path)
 
 
 if __name__ == "__main__":
