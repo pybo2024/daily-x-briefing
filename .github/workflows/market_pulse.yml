@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: true
+      telegram_only:
+        description: "Resend card to Telegram only (no X post)"
+        type: boolean
+        required: false
+        default: false
   # Triggered on NYSE weekdays (08:30 / 09:40 / 16:10 America/New_York; intraday disabled)
   # via external cron calling workflow_dispatch. Non-trading days are skipped automatically.
 
@@ -71,6 +76,9 @@ jobs:
           POST_FLAG=""
           if [ "${{ github.event.inputs.post_to_x }}" != "false" ]; then
             POST_FLAG="--post-to-x --skip-if-unconfigured"
+          fi
+          if [ "${{ github.event.inputs.telegram_only }}" = "true" ]; then
+            POST_FLAG="--telegram-only"
           fi
           uv run python market_post.py --session "$SESSION" --skip-non-trading --skip-intraday $POST_FLAG
 

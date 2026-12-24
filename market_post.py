@@ -124,6 +124,11 @@ def main() -> None:
         help="Exit cleanly if the resolved session is premarket",
     )
     parser.add_argument("--post-to-x", action="store_true", help="Upload card PNG and tweet to X")
+    parser.add_argument(
+        "--telegram-only",
+        action="store_true",
+        help="Only push the card image to Telegram (no X post), any session",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Preview tweet without calling X API")
     parser.add_argument(
         "--skip-if-unconfigured",
@@ -165,7 +170,7 @@ def main() -> None:
         )
 
     # Premarket card (image only) is also pushed to Telegram.
-    if args.post_to_x and session == "premarket":
+    if args.telegram_only or (args.post_to_x and session == "premarket"):
         send_photo_to_telegram(card_path)
 
 
