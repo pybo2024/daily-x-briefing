@@ -213,6 +213,53 @@ def _fetch_via_fxtwitter(screen_name: str, tweet_id: str) -> str | None:
     return "\n".join(lines)
 
 
+def _fetch_via_vxtwitter(screen_name: str, tweet_id: str) -> str | None:
+    """Second fallback fetcher using api.vxtwitter.com when syndication and fxtwitter fail."""
+    handle = screen_name.strip() if screen_name and screen_name != "i" else "i"
+    api_url = f"https://api.vxtwitter.com/{handle}/status/{tweet_id}"
+    req = urllib.request.Request(
+        api_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; XWorkflowHub/1.0)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+    if not isinstance(payload, dict) or not payload.get("text"):
+        return None
+
+    author = payload.get("user_screen_name") or handle
+    created = payload.get("date") or "?"
+    likes = payload.get("likes")
+    fav_suffix = f" · ♥ {likes}" if isinstance(likes, int) else ""
+    lines = [
+        f"[x-thread] @{author} / 1 post (vxtwitter fallback) / start={tweet_id}",
+        "",
+        f"1. {tweet_id} · {created}{fav_suffix}",
+        payload.get("text", ""),
+    ]
+
+    for idx, media_url in enumerate(payload.get("mediaURLs") or [], 1):
+        if isinstance(media_url, str) and media_url:
+            lines.append(f"[photo {idx}] {media_url}")
+
+    qrt = payload.get("qrt")
+    if isinstance(qrt, dict) and qrt.get("text"):
+        q_author = qrt.get("user_screen_name") or "?"
+        q_id = qrt.get("tweetID") or ""
+        q_created = qrt.get("date") or "?"
+        lines.extend([
+            "",
+            "[x-thread] quoted by the thread:",
+            f"- @{q_author} ({q_id} · {q_created}):",
+            qrt.get("text", ""),
+        ])
+
+    return "\n".join(lines)
+
+
 @mcp.tool()
 async def fetch_x_post(url: str, mode: str = "thread") -> str:
     """Fetch an X (Twitter) post, full author thread, long-form Note, X Article, quoted posts, and public replies.
@@ -230,7 +277,7 @@ async def fetch_x_post(url: str, mode: str = "thread") -> str:
         if mode == "post":
             j = x_thread.SYND.fetch(start_id)
             if not j or "__status" in j:
-                fb = _fetch_via_fxtwitter(screen_name, start_id)
+                fb = _fetch_via_fxtwitter(screen_name, start_id) or _fetch_via_vxtwitter(screen_name, start_id)
                 if fb:
                     return fb
                 return f"错误：推文 {start_id} 无法通过公开接口获取（可能已删除、私密或受限）。"
@@ -248,7 +295,7 @@ async def fetch_x_post(url: str, mode: str = "thread") -> str:
         try:
             thread = x_thread.build(start_id)
         except LookupError:
-            fb = _fetch_via_fxtwitter(screen_name, start_id)
+            fb = _fetch_via_fxtwitter(screen_name, start_id) or _fetch_via_vxtwitter(screen_name, start_id)
             if fb:
                 return fb
             return f"错误：推文 {start_id} 无法通过公开接口获取（可能已删除、私密或受限）。"
