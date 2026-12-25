@@ -245,6 +245,7 @@ def fetch_and_draft_with_gemini(
     {{"title": "信源名称", "url": "https://..."}}
   ],
   "image_prompt": "Minimalist editorial financial concept illustration prompt in English, 16:9, no text, no logos, no watermarks, clean dark slate and amber aesthetic",
+  "x_search_query": "EXACTLY 2 short English keywords for X search (e.g. Trump chip, Ueda AI, Imperial Brands)",
   "option_a": "在此填写直接可发布的完整中文推文（80至120字，不要写“方案A”等前缀）。要求：先交代突发事实与关键数据，再点明对美股或相关板块的定价影响。",
   "option_b": "在此填写直接可发布的完整中文推文（80至120字，不要写“方案B”等前缀）。要求：从交易员视角点出情绪变化、关键验证点与风险控制思路。"
 }}
@@ -546,7 +547,7 @@ APIFY_ACTOR_ID = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheap
 _MEDIA_HANDLES_PRIMARY = (
     "(from:Reuters OR from:business OR from:markets OR from:Bloomberg "
     "OR from:WSJ OR from:CNBC OR from:FirstSquawk OR from:DeItaone "
-    "OR from:KobeissiLetter OR from:zerohedge OR from:FT)"
+    "OR from:KobeissiLetter OR from:zerohedge OR from:FT OR from:unusual_whales OR from:NBCNews)"
 )
 
 
