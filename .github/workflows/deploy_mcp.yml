@@ -1,0 +1,52 @@
+name: Deploy X Workflow MCP to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "mcp_server/**"
+      - ".github/workflows/deploy_mcp.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy x-workflow-mcp to Cloud Run
+        env:
+          PROJECT_ID: gen-lang-client-0733894106
+          REGION: us-central1
+          SERVICE_NAME: x-workflow-mcp
+          GITHUB_REPO: pybo2024/daily-x-briefing
+          MCP_SECRET_PATH: ${{ secrets.MCP_SECRET_PATH }}
+          MCP_GITHUB_TOKEN: ${{ secrets.MCP_GITHUB_TOKEN }}
+        run: |
+          if [[ -z "${MCP_SECRET_PATH}" || -z "${MCP_GITHUB_TOKEN}" ]]; then
+            echo "ERROR: 请先在 GitHub Secrets 中配置 GCP_SA_KEY、MCP_SECRET_PATH 和 MCP_GITHUB_TOKEN。" >&2
+            exit 1
+          fi
+          gcloud run deploy "${SERVICE_NAME}" \
+            --source mcp_server \
+            --project "${PROJECT_ID}" \
+            --region "${REGION}" \
+            --allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 2 \
+            --memory 256Mi \
+            --cpu 1 \
+            --timeout 60 \
+            --set-env-vars "MCP_SECRET_PATH=${MCP_SECRET_PATH},GITHUB_TOKEN=${MCP_GITHUB_TOKEN},GITHUB_REPO=${GITHUB_REPO},GCP_PROJECT=${PROJECT_ID}" \
+            --quiet
