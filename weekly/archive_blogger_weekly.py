@@ -13,8 +13,8 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
-ACTOR_ID = "xquik~x-tweet-scraper"
-FALLBACK_ACTOR_ID = "apidojo~tweet-scraper"
+ACTOR_ID = "altimis~scweet"
+FALLBACK_ACTOR_ID = "xquik~x-tweet-scraper"
 DEFAULT_DRIVE_ROOT_ID = "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
 BJT = dt.timezone(dt.timedelta(hours=8))
 
@@ -23,20 +23,55 @@ def parse_dt_bjt(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%a %b %d %H:%M:%S %z %Y").astimezone(BJT)
 
 
+def normalize_scweet_item(raw: dict) -> dict:
+    """Normalize altimis~scweet output row into the archive script's common tweet schema."""
+    tw = raw.get("tweet") if isinstance(raw.get("tweet"), dict) else {}
+    raw_id = str(tw.get("rest_id") or raw.get("id") or "")
+    tid = raw_id.removeprefix("tweet-")
+    created_at = tw.get("created_at") or raw.get("created_at") or ""
+    media = tw.get("media") if isinstance(tw.get("media"), list) else []
+    view_raw = raw.get("view_count") if raw.get("view_count") is not None else tw.get("view_count")
+    try:
+        view_count = int(view_raw) if view_raw is not None and str(view_raw).strip() != "" else 0
+    except (ValueError, TypeError):
+        view_count = 0
+    return {
+        "id": tid,
+        "url": raw.get("tweet_url") or tw.get("tweet_url") or "",
+        "createdAt": created_at,
+        "text": raw.get("text") or tw.get("text") or "",
+        "likeCount": int(raw.get("favorite_count") or tw.get("favorite_count") or 0),
+        "retweetCount": int(raw.get("retweet_count") or tw.get("retweet_count") or 0),
+        "replyCount": int(raw.get("reply_count") or tw.get("reply_count") or 0),
+        "quoteCount": int(raw.get("quote_count") or tw.get("quote_count") or 0),
+        "viewCount": view_count,
+        "media": media,
+        "isReply": bool(raw.get("is_reply")),
+        "isQuote": bool(raw.get("is_quote") or tw.get("is_quote_status")),
+    }
+
+
 def apify_search(
     token: str,
     terms: list[str],
     max_items: int = 50,
     retries: int = 2,
     actor_id: str = ACTOR_ID,
+    since_date: str = "",
+    until_date: str = "",
 ) -> list[dict]:
     url = f"https://api.apify.com/v2/acts/{actor_id}/run-sync-get-dataset-items?timeout=150"
-    if actor_id == FALLBACK_ACTOR_ID:
-        body_dict = {
-            "searchTerms": terms,
-            "maxItems": max_items,
-            "sort": "Latest",
+    if actor_id == "altimis~scweet":
+        body_dict: dict = {
+            "scrape": "tweets",
+            "search_terms": terms,
+            "search_sort": "Latest",
+            "max_items": max(100, max_items),
         }
+        if since_date:
+            body_dict["since"] = since_date
+        if until_date:
+            body_dict["until"] = until_date
     else:
         body_dict = {
             "searchTerms": terms,
@@ -54,7 +89,11 @@ def apify_search(
         try:
             with urllib.request.urlopen(req, timeout=160) as resp:
                 rows = json.loads(resp.read().decode("utf-8"))
-            return rows if isinstance(rows, list) else []
+            if not isinstance(rows, list):
+                return []
+            if actor_id == "altimis~scweet":
+                return [normalize_scweet_item(r) for r in rows if isinstance(r, dict)]
+            return rows
         except (urllib.error.URLError, TimeoutError) as exc:
             if attempt + 1 < retries:
                 wait_s = 5 * (attempt + 1)
@@ -72,22 +111,37 @@ def fetch_weekly_tweets(
     apify_token: str,
     actor_id: str = ACTOR_ID,
 ) -> list[dict]:
-    """Fetch day-by-day so prolific accounts never hit the 50-item batch cap."""
+    """Fetch weekly tweets; scweet runs in a single fast range query, xquik runs day-by-day."""
     seen: dict[str, dict] = {}
-    cur = start_date
-    while cur <= end_date:
-        nxt = cur + dt.timedelta(days=1)
-        q = f"from:{handle} since:{cur.isoformat()} until:{nxt.isoformat()} -filter:replies"
-        batch = apify_search(apify_token, [q], max_items=50, actor_id=actor_id)
+    if actor_id == "altimis~scweet":
+        q = f"from:{handle} -filter:replies"
+        batch = apify_search(
+            apify_token,
+            [q],
+            max_items=200,
+            actor_id=actor_id,
+            since_date=(start_date - dt.timedelta(days=1)).isoformat(),
+            until_date=(end_date + dt.timedelta(days=1)).isoformat(),
+        )
         for it in batch:
             tid = str(it.get("id") or "")
             if tid:
                 seen[tid] = it
-        cur = nxt
+    else:
+        cur = start_date
+        while cur <= end_date:
+            nxt = cur + dt.timedelta(days=1)
+            q = f"from:{handle} since:{cur.isoformat()} until:{nxt.isoformat()} -filter:replies"
+            batch = apify_search(apify_token, [q], max_items=50, actor_id=actor_id)
+            for it in batch:
+                tid = str(it.get("id") or "")
+                if tid:
+                    seen[tid] = it
+            cur = nxt
 
     items = [
         it for it in seen.values()
-        if start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
+        if it.get("createdAt") and start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
     ]
     items.sort(key=lambda x: parse_dt_bjt(x["createdAt"]))
     return items
@@ -470,16 +524,9 @@ def main() -> None:
         print(f"[Archive] Primary actor {ACTOR_ID} failed for @{handle} ({exc})")
 
     if not items:
-        nxt_end = end_date + dt.timedelta(days=1)
-        q = f"from:{handle} since:{start_date.isoformat()} until:{nxt_end.isoformat()} -filter:replies"
         print(f"[Archive] Primary actor returned 0 tweets for @{handle}, falling back to {FALLBACK_ACTOR_ID}...")
         try:
-            batch = apify_search(apify_token, [q], max_items=200, actor_id=FALLBACK_ACTOR_ID)
-            items = [
-                it for it in batch
-                if it.get("createdAt") and start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
-            ]
-            items.sort(key=lambda x: parse_dt_bjt(x["createdAt"]))
+            items = fetch_weekly_tweets(handle, start_date, end_date, apify_token, actor_id=FALLBACK_ACTOR_ID)
         except Exception as exc:
             print(f"[Archive] Fallback actor {FALLBACK_ACTOR_ID} failed for @{handle} ({exc})")
     print(f"[Archive] Fetched {len(items)} tweets for @{handle} ({start_date} .. {end_date})")
