@@ -14,6 +14,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ACTOR_ID = "xquik~x-tweet-scraper"
+FALLBACK_ACTOR_ID = "apidojo~tweet-scraper"
 DEFAULT_DRIVE_ROOT_ID = "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
 BJT = dt.timezone(dt.timedelta(hours=8))
 
@@ -22,13 +23,27 @@ def parse_dt_bjt(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%a %b %d %H:%M:%S %z %Y").astimezone(BJT)
 
 
-def apify_search(token: str, terms: list[str], max_items: int = 50, retries: int = 2) -> list[dict]:
-    url = f"https://api.apify.com/v2/acts/{ACTOR_ID}/run-sync-get-dataset-items?timeout=150"
-    payload = json.dumps({
-        "searchTerms": terms,
-        "maxItems": min(max_items, 50),
-        "queryType": "Latest",
-    }).encode("utf-8")
+def apify_search(
+    token: str,
+    terms: list[str],
+    max_items: int = 50,
+    retries: int = 2,
+    actor_id: str = ACTOR_ID,
+) -> list[dict]:
+    url = f"https://api.apify.com/v2/acts/{actor_id}/run-sync-get-dataset-items?timeout=150"
+    if actor_id == FALLBACK_ACTOR_ID:
+        body_dict = {
+            "searchTerms": terms,
+            "maxItems": max_items,
+            "sort": "Latest",
+        }
+    else:
+        body_dict = {
+            "searchTerms": terms,
+            "maxItems": min(max_items, 50),
+            "queryType": "Latest",
+        }
+    payload = json.dumps(body_dict).encode("utf-8")
     for attempt in range(retries):
         req = urllib.request.Request(
             url,
@@ -50,14 +65,20 @@ def apify_search(token: str, terms: list[str], max_items: int = 50, retries: int
     return []
 
 
-def fetch_weekly_tweets(handle: str, start_date: dt.date, end_date: dt.date, apify_token: str) -> list[dict]:
+def fetch_weekly_tweets(
+    handle: str,
+    start_date: dt.date,
+    end_date: dt.date,
+    apify_token: str,
+    actor_id: str = ACTOR_ID,
+) -> list[dict]:
     """Fetch day-by-day so prolific accounts never hit the 50-item batch cap."""
     seen: dict[str, dict] = {}
     cur = start_date
     while cur <= end_date:
         nxt = cur + dt.timedelta(days=1)
         q = f"from:{handle} since:{cur.isoformat()} until:{nxt.isoformat()} -filter:replies"
-        batch = apify_search(apify_token, [q], max_items=50)
+        batch = apify_search(apify_token, [q], max_items=50, actor_id=actor_id)
         for it in batch:
             tid = str(it.get("id") or "")
             if tid:
@@ -124,6 +145,12 @@ def extract_media_urls(item: dict) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     for m in raw:
+        if isinstance(m, str):
+            url = m.strip()
+            if url and url not in seen:
+                seen.add(url)
+                out.append(("photo", url))
+            continue
         if not isinstance(m, dict):
             continue
         url = (m.get("mediaUrl") or m.get("media_url_https") or m.get("media_url") or "").strip()
@@ -436,17 +463,25 @@ def main() -> None:
     folder_name = args.folder_name.strip() or f"{handle}周报"
 
     apify_token = os.environ["APIFY_TOKEN"].strip()
-    items = fetch_weekly_tweets(handle, start_date, end_date, apify_token)
+    items: list[dict] = []
+    try:
+        items = fetch_weekly_tweets(handle, start_date, end_date, apify_token, actor_id=ACTOR_ID)
+    except Exception as exc:
+        print(f"[Archive] Primary actor {ACTOR_ID} failed for @{handle} ({exc})")
+
     if not items:
-        print(f"[Archive] Day-by-day returned 0 tweets for @{handle}, retrying single-range query...")
         nxt_end = end_date + dt.timedelta(days=1)
         q = f"from:{handle} since:{start_date.isoformat()} until:{nxt_end.isoformat()} -filter:replies"
-        batch = apify_search(apify_token, [q], max_items=100)
-        items = [
-            it for it in batch
-            if it.get("createdAt") and start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
-        ]
-        items.sort(key=lambda x: parse_dt_bjt(x["createdAt"]))
+        print(f"[Archive] Primary actor returned 0 tweets for @{handle}, falling back to {FALLBACK_ACTOR_ID}...")
+        try:
+            batch = apify_search(apify_token, [q], max_items=200, actor_id=FALLBACK_ACTOR_ID)
+            items = [
+                it for it in batch
+                if it.get("createdAt") and start_date <= parse_dt_bjt(it["createdAt"]).date() <= end_date
+            ]
+            items.sort(key=lambda x: parse_dt_bjt(x["createdAt"]))
+        except Exception as exc:
+            print(f"[Archive] Fallback actor {FALLBACK_ACTOR_ID} failed for @{handle} ({exc})")
     print(f"[Archive] Fetched {len(items)} tweets for @{handle} ({start_date} .. {end_date})")
     if not items:
         print(f"[Archive] Skipping Drive upload for @{handle} to avoid overwriting existing archive with 0 tweets.")
