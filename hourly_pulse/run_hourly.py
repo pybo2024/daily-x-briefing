@@ -129,6 +129,8 @@ def sanitize_tweet(text: str) -> str:
     t = re.sub(r"(你怎么看|大家怎么看|欢迎评论区|评论区聊聊|你觉得呢)[？?！!]*", "", t)
     # Never start with @
     t = re.sub(r"^@+", "", t)
+    # Collapse accidental double punctuation like ，。 or ；。
+    t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
 
     # Keep at most 1 cashtag, moved to the end
     cashtags = _CASHTAG_RE.findall(t)
@@ -136,7 +138,8 @@ def sanitize_tweet(text: str) -> str:
         primary_tag = cashtags[0].upper()
         t = _CASHTAG_RE.sub("", t)
         t = re.sub(r"[ \t]{2,}", " ", t).strip()
-        t = t.rstrip("，；： ")
+        t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
+        t = t.rstrip("，；：、 ")
         if t and t[-1] not in "。！？…":
             t += "。"
         t = f"{t} {primary_tag}"
@@ -973,6 +976,20 @@ def main() -> int:
         ),
         "",
     )
+    if not x_source_url:
+        apify_token = os.environ.get("APIFY_TOKEN", "").strip()
+        x_query = str(result.get("x_search_query") or "").strip()
+        if not x_query:
+            x_query = " ".join(fingerprint.replace("_", " ").split()[:3])
+            print(f"[SRC] x_search_query empty, falling back to fingerprint keywords: {x_query!r}")
+        if not apify_token:
+            print("[SRC] APIFY_TOKEN is not set, skipping live X media search.")
+        elif x_query:
+            print(f"[SRC] No X link from grounding; searching X via Apify for: {x_query!r}")
+            apify_src = fetch_x_media_post_via_apify(apify_token, x_query)
+            if apify_src:
+                x_source_url = apify_src["url"]
+                sources = [apify_src] + sources
     if x_source_url:
         def _attach_x_url(text: str, url: str) -> str:
             t = text.strip()
