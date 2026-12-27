@@ -412,34 +412,6 @@ def fetch_og_images(urls: list[str], max_images: int = 2) -> list[bytes]:
     return results
 
 
-def generate_imagen_fallback(api_key: str, prompt: str) -> bytes | None:
-    if genai is None or types is None:
-        return None
-    client = genai.Client(api_key=api_key)
-    model_name = os.environ.get("IMAGEN_MODEL", "imagen-3.0-generate-002").strip() or "imagen-3.0-generate-002"
-    full_prompt = (
-        f"{prompt}. Minimalist editorial financial illustration, 16:9 aspect ratio, "
-        "clean composition, no text, no letters, no numbers, no watermark, no logos."
-    )
-    try:
-        res = client.models.generate_images(
-            model=model_name,
-            prompt=full_prompt,
-            config=types.GenerateImagesConfig(
-                number_of_images=1,
-                aspect_ratio="16:9",
-            ),
-        )
-        images = getattr(res, "generated_images", None) or []
-        if not images:
-            return None
-        img_bytes = images[0].image.image_bytes
-        return _validate_image_bytes(img_bytes) or img_bytes
-    except Exception as exc:
-        print(f"[IMG] Imagen fallback failed ({model_name}): {exc}")
-        return None
-
-
 # ---------------------------------------------------------------------------
 # Telegram Bot delivery
 # ---------------------------------------------------------------------------
