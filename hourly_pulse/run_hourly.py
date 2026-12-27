@@ -1018,10 +1018,7 @@ def main() -> int:
 
     images = fetch_og_images(candidate_urls, max_images=2)
     if len(images) < 1:
-        print("[IMG] Less than 1 valid OG image found, invoking Imagen fallback...")
-        gen_img = generate_imagen_fallback(gemini_api_key, image_prompt)
-        if gen_img:
-            images.append(gen_img)
+        print("[IMG] No valid OG image found; sending text-only alert (Imagen fallback removed).")
 
     print(f"[INFO] Final image count: {len(images)}")
     print(f"[INFO] Option A ({x_weighted_length(option_a)}): {option_a}")
