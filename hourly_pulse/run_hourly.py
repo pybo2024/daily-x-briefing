@@ -129,8 +129,9 @@ def sanitize_tweet(text: str) -> str:
     t = re.sub(r"(你怎么看|大家怎么看|欢迎评论区|评论区聊聊|你觉得呢)[？?！!]*", "", t)
     # Never start with @
     t = re.sub(r"^@+", "", t)
-    # Collapse accidental double punctuation like ，。 or ；。
+    # Collapse accidental double punctuation like ，。 or 。。
     t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
+    t = re.sub(r"([。！？])[ \t]*[。！？]+", r"\1", t)
 
     # Keep at most 1 cashtag, moved to the end
     cashtags = _CASHTAG_RE.findall(t)
@@ -139,6 +140,7 @@ def sanitize_tweet(text: str) -> str:
         t = _CASHTAG_RE.sub("", t)
         t = re.sub(r"[ \t]{2,}", " ", t).strip()
         t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
+        t = re.sub(r"([。！？])[ \t]*[。！？]+", r"\1", t)
         t = t.rstrip("，；：、 ")
         if t and t[-1] not in "。！？…":
             t += "。"
