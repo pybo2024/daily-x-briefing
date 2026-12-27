@@ -27,6 +27,7 @@ import os
 import re
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -520,20 +521,29 @@ def _verify_sources(
     return (x_verified + web_verified)[:max_sources]
 
 
-APIFY_ACTOR_ID = "kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest"
-_MEDIA_HANDLES_PRIMARY = (
-    "(from:Reuters OR from:business OR from:markets OR from:Bloomberg "
-    "OR from:WSJ OR from:CNBC OR from:FirstSquawk OR from:DeItaone "
-    "OR from:KobeissiLetter OR from:zerohedge OR from:FT OR from:unusual_whales OR from:NBCNews)"
+APIFY_ACTOR_ID = os.environ.get("APIFY_ACTOR_ID", "feedminer~x-tweet-scraper").strip() or "feedminer~x-tweet-scraper"
+_MEDIA_HANDLES = (
+    "Reuters",
+    "business",
+    "markets",
+    "WSJ",
+    "CNBC",
+    "FirstSquawk",
+    "DeItaone",
+    "KobeissiLetter",
+    "zerohedge",
+    "FT",
+    "unusual_whales",
+    "NBCNews",
 )
 
 
-def _apify_query_once(apify_token: str, search_term: str) -> dict[str, str] | None:
-    url = f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items?timeout=35"
+def _apify_query_once(apify_token: str, search_terms: list[str], max_items: int = 10) -> dict[str, str] | None:
+    url = f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items?timeout=45"
     payload = json.dumps({
-        "searchTerms": [search_term],
-        "maxItems": 5,
-        "queryType": "Latest",
+        "searchTerms": search_terms,
+        "maxItems": max_items,
+        "sort": "Latest",
     }).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -541,34 +551,46 @@ def _apify_query_once(apify_token: str, search_term: str) -> dict[str, str] | No
         headers={"Authorization": f"Bearer {apify_token}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        rows = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=55) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", errors="replace")[:300]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {e.code} {e.reason}: {err_body}") from e
     for it in rows or []:
+        if not isinstance(it, dict):
+            continue
         tid = str(it.get("id") or "").strip()
-        author = it.get("author") or {}
-        handle = str(author.get("userName") or it.get("username") or "").strip()
+        author = it.get("author") if isinstance(it.get("author"), dict) else {}
+        handle = str(author.get("userName") or it.get("username") or "").strip().lstrip("@")
         if tid.isdigit() and handle:
             canonical = f"https://x.com/{handle}/status/{tid}"
-            print(f"[SRC] Found live X media post via Apify: {canonical}")
+            print(f"[SRC] Found live X media post via Apify ({APIFY_ACTOR_ID}): {canonical}")
             return {"title": f"X @{handle}", "url": canonical}
     return None
 
 
 def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[str, str] | None:
-    """Search X directly via Apify using a 2-stage query (strict -> 2-keyword fallback)."""
+    """Search authoritative media timelines via Apify (feedminer~x-tweet-scraper)."""
     if not apify_token or not query_keywords.strip():
         return None
     words = query_keywords.strip().split()
     candidates = [" ".join(words[:3])]
     if len(words) > 2:
         candidates.append(" ".join(words[:2]))
+    elif len(words) == 2:
+        candidates.append(words[0])
     for kw in candidates:
-        search_term = f"{_MEDIA_HANDLES_PRIMARY} {kw} -filter:replies"
+        terms = [f"from:{h} {kw}" for h in _MEDIA_HANDLES[:8]]
         try:
-            hit = _apify_query_once(apify_token, search_term)
+            hit = _apify_query_once(apify_token, terms, max_items=10)
             if hit:
                 return hit
-            print(f"[SRC] Apify returned no matching media tweets for: {kw!r}")
+            print(f"[SRC] Apify ({APIFY_ACTOR_ID}) returned no matching media tweets for: {kw!r}")
         except Exception as exc:
             print(f"[SRC] Apify X search failed for {kw!r} ({exc})")
     return None
