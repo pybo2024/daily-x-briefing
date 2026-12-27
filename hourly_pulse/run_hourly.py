@@ -76,9 +76,9 @@ USER_AGENT = (
 # X weighted character calculator & sanitizer
 # ---------------------------------------------------------------------------
 
-_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
-_HASHTAG_RE = re.compile(r"#[^\s#]+")
-_CASHTAG_RE = re.compile(r"\$[A-Za-z][A-Za-z0-9._]{0,9}")
+_URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+", re.IGNORECASE)
+_HASHTAG_RE = re.compile(r"#[^\s#，。！？；：、（）【】《》“”‘’,.!?;:()\[\]\"']+")
+_CASHTAG_RE = re.compile(r"\$[A-Za-z][A-Za-z0-9_]{0,8}(?:\.[A-Za-z0-9_]{1,2})?(?![A-Za-z0-9_])")
 
 
 def x_weighted_length(text: str) -> int:
@@ -128,30 +128,42 @@ def sanitize_tweet(text: str) -> str:
     t = _HASHTAG_RE.sub("", t)
     # Remove engagement bait lines
     t = re.sub(r"(你怎么看|大家怎么看|欢迎评论区|评论区聊聊|你觉得呢)[？?！!]*", "", t)
-    # Never start with @
-    t = re.sub(r"^@+", "", t)
-    # Collapse accidental double punctuation like ，。 or 。。
-    t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
-    t = re.sub(r"([。！？])[ \t]*[。！？]+", r"\1", t)
-
+    # Never start with @ or orphaned leading punctuation
+    t = re.sub(r"^[@，。！？；：、\s]+", "", t)
     # Keep at most 1 cashtag, moved to the end
     cashtags = _CASHTAG_RE.findall(t)
+    primary_tag = ""
     if cashtags:
         primary_tag = cashtags[0].upper()
         t = _CASHTAG_RE.sub("", t)
-        t = re.sub(r"[ \t]{2,}", " ", t).strip()
-        t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
-        t = re.sub(r"([。！？])[ \t]*[。！？]+", r"\1", t)
-        t = t.rstrip("，；：、 ")
+
+    # Normalize spaces & duplicate punctuation globally (including after cashtag/bait removal)
+    t = re.sub(r"[ \t]+([，。！？；：、])", r"\1", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    t = re.sub(r"([，；：、]){2,}", r"\1", t)
+    t = re.sub(r"[，；：、]+([。！？…])", r"\1", t)
+    t = re.sub(r"([。！？])[ \t]*[。！？]+", r"\1", t)
+    t = re.sub(r"…[ \t]*[。，；：、]+", "…", t)
+    t = re.sub(r"[。！？][ \t]*…+", "…", t)
+    t = t.strip().rstrip("，；：、 ")
+    if primary_tag:
+        t = re.sub(r"(?<=[\u4e00-\u9fff])\.$", "。", t)
         if t and t[-1] not in "。！？…":
             t += "。"
         t = f"{t} {primary_tag}"
 
-    # Ensure punctuation before every newline
+    # Ensure punctuation before every newline (skip lines ending in URL/cashtag)
     lines = [ln.strip() for ln in t.splitlines() if ln.strip()]
     fixed_lines: list[str] = []
     for idx, ln in enumerate(lines):
-        if idx < len(lines) - 1 and ln[-1] not in "。！？；：，…":
+        ln = re.sub(r"^[。，；：、]+", "", ln).strip() if idx > 0 else ln
+        if not ln:
+            continue
+        if (
+            idx < len(lines) - 1
+            and ln[-1] not in "。！？；：，…"
+            and not _URL_RE.search(ln.split()[-1])
+        ):
             ln += "。"
         fixed_lines.append(ln)
     t = "\n".join(fixed_lines).strip()
@@ -419,7 +431,7 @@ def fetch_og_images(urls: list[str], max_images: int = 2) -> list[bytes]:
 # Telegram Bot delivery
 # ---------------------------------------------------------------------------
 
-_X_STATUS_RE = re.compile(r"^https?://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/(\d+)", re.IGNORECASE)
+_X_STATUS_RE = re.compile(r"^https?://(?:(?:www|mobile)\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/(\d+)", re.IGNORECASE)
 
 
 def _verify_x_status_url(url: str, timeout: int = 8) -> tuple[str, str] | None:
@@ -486,7 +498,7 @@ def _verify_sources(
     seen_urls: set[str] = set()
     for candidate_list, label in ((grounding_sources, "grounding"), (model_sources, "model")):
         for s in candidate_list:
-            if len(x_verified) + len(web_verified) >= max_sources * 2:
+            if len(x_verified) >= max_sources:
                 break
             if not isinstance(s, dict):
                 continue
@@ -561,7 +573,10 @@ def _apify_query_once(apify_token: str, search_terms: list[str], max_items: int 
         except Exception:
             pass
         raise RuntimeError(f"HTTP {e.code} {e.reason}: {err_body}") from e
-    for it in rows or []:
+    if not isinstance(rows, list):
+        print(f"[SRC] Apify ({APIFY_ACTOR_ID}) returned unexpected payload: {str(rows)[:300]}")
+        return None
+    for it in rows:
         if not isinstance(it, dict):
             continue
         tid = str(it.get("id") or "").strip()
@@ -569,8 +584,10 @@ def _apify_query_once(apify_token: str, search_terms: list[str], max_items: int 
         handle = str(author.get("userName") or it.get("username") or "").strip().lstrip("@")
         if tid.isdigit() and handle:
             canonical = f"https://x.com/{handle}/status/{tid}"
-            print(f"[SRC] Found live X media post via Apify ({APIFY_ACTOR_ID}): {canonical}")
-            return {"title": f"X @{handle}", "url": canonical}
+            verified = _verify_x_status_url(canonical)
+            if verified:
+                print(f"[SRC] Verified live X media post via Apify ({APIFY_ACTOR_ID}): {verified[0]}")
+                return {"title": verified[1], "url": verified[0]}
     return None
 
 
@@ -579,13 +596,13 @@ def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[
     if not apify_token or not query_keywords.strip():
         return None
     words = query_keywords.strip().split()
+    if len(words) < 2:
+        return None
     candidates = [" ".join(words[:3])]
     if len(words) > 2:
         candidates.append(" ".join(words[:2]))
-    elif len(words) == 2:
-        candidates.append(words[0])
     for kw in candidates:
-        terms = [f"from:{h} {kw}" for h in _MEDIA_HANDLES[:8]]
+        terms = [f"from:{h} {kw} -filter:replies" for h in _MEDIA_HANDLES]
         try:
             hit = _apify_query_once(apify_token, terms, max_items=10)
             if hit:
@@ -620,16 +637,24 @@ def send_telegram_alert(
             source_lines.append(f'• <a href="{html.escape(s_url)}">{s_title}</a>')
     sources_html = "\n".join(source_lines) if source_lines else "• 权威财经实时检索"
 
-    caption_html = (
-        f"🚨 <b>{html.escape(title)}</b>\n"
-        f"🕒 {time_str}\n\n"
-        f"<b>客观事实：</b>\n{html.escape(facts)}\n\n"
-        f"<b>信源：</b>\n{sources_html}"
-    )
+    def _build_caption(facts_text: str, src_html: str) -> str:
+        return (
+            f"🚨 <b>{html.escape(title)}</b>\n"
+            f"🕒 {time_str}\n\n"
+            f"<b>客观事实：</b>\n{html.escape(facts_text)}\n\n"
+            f"<b>信源：</b>\n{src_html}"
+        )
+
+    facts_safe = facts
+    caption_html = _build_caption(facts_safe, sources_html)
+    while len(caption_html) > 1000 and len(facts_safe) > 40:
+        facts_safe = facts_safe[:-20].rstrip("，。；：、 ") + "…"
+        caption_html = _build_caption(facts_safe, sources_html)
     if len(caption_html) > 1000:
-        caption_html = caption_html[:990] + "…"
+        caption_html = _build_caption(facts_safe, "• 权威财经实时检索")
 
     # 1. sendMediaGroup if images available
+    media_sent = False
     if images:
         media_payload = []
         files = {}
@@ -654,6 +679,7 @@ def send_telegram_alert(
         if not r.ok:
             print(f"[TG] sendMediaGroup failed ({r.status_code}): {r.text}")
         else:
+            media_sent = True
             print(f"[TG] Sent media group ({len(images[:2])} image(s)).")
 
     # 2. sendMessage with copy-ready <pre> blocks
@@ -665,7 +691,7 @@ def send_telegram_alert(
         f"<b>方案 B（交易员视角｜{len_b} 字符）：</b>\n"
         f"<pre>{html.escape(option_b)}</pre>"
     )
-    if not images:
+    if not media_sent:
         msg_html = caption_html + "\n\n" + msg_html
 
     r2 = requests.post(
@@ -1010,7 +1036,10 @@ def main() -> int:
     # Collect URLs for OG image scraping
     candidate_urls = [str(s.get("url") or "").strip() for s in sources if isinstance(s, dict)]
     candidate_urls.extend(result.get("_grounding_urls") or [])
-    candidate_urls = [u for u in dict.fromkeys(candidate_urls) if u.startswith("http")]
+    candidate_urls = [
+        u for u in dict.fromkeys(candidate_urls)
+        if u.startswith("http") and not _X_STATUS_RE.match(u)
+    ]
 
     images = fetch_og_images(candidate_urls, max_images=2)
     if len(images) < 1:
@@ -1036,7 +1065,8 @@ def main() -> int:
             images=images,
         )
     else:
-        print("[TG] Skipping Telegram: TG_BOT_TOKEN or TG_CHAT_ID not set.")
+        print("[ERROR] TG_BOT_TOKEN or TG_CHAT_ID is not set; aborting before saving seen_events.json.")
+        return 1
 
     # Archive to Google Drive
     try:
