@@ -163,6 +163,49 @@ def _github_headers() -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+def _render_fxtwitter_article(article: dict[str, Any]) -> str:
+    """Render an X Article returned by api.fxtwitter.com into clean Markdown."""
+    title = (article.get("title") or "").strip()
+    out: list[str] = []
+    if title:
+        out.append(f"# {title}")
+
+    content = article.get("content") or {}
+    blocks = content.get("blocks") if isinstance(content, dict) else None
+    if isinstance(blocks, list) and blocks:
+        ordered_idx = 0
+        for b in blocks:
+            if not isinstance(b, dict):
+                continue
+            btype = b.get("type") or "unstyled"
+            text = (b.get("text") or "").strip()
+            if not text:
+                if btype != "ordered-list-item":
+                    ordered_idx = 0
+                continue
+            if btype == "ordered-list-item":
+                ordered_idx += 1
+                out.append(f"{ordered_idx}. {text}")
+            else:
+                ordered_idx = 0
+                if btype == "header-one":
+                    out.append(f"\n# {text}")
+                elif btype == "header-two":
+                    out.append(f"\n## {text}")
+                elif btype == "header-three":
+                    out.append(f"\n### {text}")
+                elif btype == "unordered-list-item":
+                    out.append(f"- {text}")
+                elif btype == "blockquote":
+                    out.append(f"> {text}")
+                else:
+                    out.append(text)
+    elif article.get("preview_text"):
+        out.append(str(article["preview_text"]).strip())
+
+    return "\n\n".join(out).strip()
+
+
 def _fetch_via_fxtwitter(screen_name: str, tweet_id: str) -> str | None:
     """Fallback fetcher using api.fxtwitter.com when X syndication is unavailable."""
     handle = screen_name.strip() if screen_name and screen_name != "i" else "i"
@@ -178,7 +221,7 @@ def _fetch_via_fxtwitter(screen_name: str, tweet_id: str) -> str | None:
         return None
 
     tw = payload.get("tweet") if isinstance(payload, dict) else None
-    if not isinstance(tw, dict) or not tw.get("text"):
+    if not isinstance(tw, dict) or (not tw.get("text") and not tw.get("article")):
         return None
 
     author = (tw.get("author") or {}).get("screen_name") or handle
@@ -191,6 +234,12 @@ def _fetch_via_fxtwitter(screen_name: str, tweet_id: str) -> str | None:
         f"1. {tweet_id} · {created}{fav_suffix}",
         tw.get("text", ""),
     ]
+
+    article = tw.get("article")
+    if isinstance(article, dict):
+        rendered_article = _render_fxtwitter_article(article)
+        if rendered_article:
+            lines.extend(["", "[x-article] full content:", rendered_article])
 
     media = tw.get("media") or {}
     photos = media.get("photos") or []
@@ -270,6 +319,11 @@ async def fetch_x_post(url: str, mode: str = "thread") -> str:
     """
     target = x_thread.status_target(url.strip())
     if target is None:
+        if "/article/" in url:
+            return (
+                f"错误：暂不支持直接通过 X Article 链接（/i/article/）反查正文：{url}\n"
+                "请改传包含该长文章的推文链接（格式：https://x.com/<用户名>/status/<推文ID>），即可拉取完整长文内容。"
+            )
         return f"错误：无效的 X/Twitter 链接或推文 ID: {url}"
     screen_name, start_id = target
 
