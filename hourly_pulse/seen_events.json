@@ -103,5 +103,10 @@
     "title": "FT称OpenAI营收放缓未达Q4目标，万亿估值IPO面临严峻考验",
     "fingerprint": "openai_q4_revenue_slowdown_ft",
     "ts": "2026-12-28T15:01:25.965875+08:00"
+  },
+  "trump_precision_stri_42423056": {
+    "title": "特朗普称美军精准空袭古巴摧毁哈瓦那军事设施",
+    "fingerprint": "trump_precision_strike_cuba_havana",
+    "ts": "2026-12-28T16:01:43.217255+08:00"
   }
 }
