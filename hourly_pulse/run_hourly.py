@@ -534,6 +534,7 @@ def _verify_sources(
 
 
 APIFY_ACTOR_ID = os.environ.get("APIFY_ACTOR_ID", "feedminer~x-tweet-scraper").strip() or "feedminer~x-tweet-scraper"
+APIFY_FALLBACK_ACTOR_ID = "altimis~scweet"
 _MEDIA_HANDLES = (
     "Reuters",
     "business",
@@ -547,19 +548,59 @@ _MEDIA_HANDLES = (
     "FT",
     "unusual_whales",
     "NBCNews",
+    "axios",
 )
 
 
-def _apify_query_once(apify_token: str, search_terms: list[str], max_items: int = 10) -> dict[str, str] | None:
-    url = f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items?timeout=45"
-    payload = json.dumps({
-        "searchTerms": search_terms,
-        "maxItems": max_items,
-        "sort": "Latest",
-    }).encode("utf-8")
+def _extract_x_status_from_row(it: dict[str, Any]) -> str | None:
+    """Extract canonical https://x.com/<handle>/status/<id> across feedminer/scweet/xquik schemas."""
+    for url_key in ("tweet_url", "twitterUrl", "url"):
+        raw_u = str(it.get(url_key) or "").strip()
+        m = _X_STATUS_RE.match(raw_u)
+        if m:
+            return f"https://x.com/{m.group(1)}/status/{m.group(2)}"
+    tw = it.get("tweet") if isinstance(it.get("tweet"), dict) else {}
+    raw_id = str(tw.get("rest_id") or it.get("id") or it.get("tweetId") or "").strip().removeprefix("tweet-")
+    author = it.get("author") if isinstance(it.get("author"), dict) else {}
+    handle = str(
+        author.get("userName")
+        or author.get("username")
+        or author.get("screen_name")
+        or it.get("username")
+        or it.get("screen_name")
+        or ""
+    ).strip().lstrip("@")
+    if raw_id.isdigit() and handle:
+        return f"https://x.com/{handle}/status/{raw_id}"
+    return None
+
+
+def _apify_query_once(
+    apify_token: str,
+    search_terms: list[str],
+    actor_id: str,
+    kw_tokens: list[str],
+    max_items: int = 10,
+) -> dict[str, str] | None:
+    url = f"https://api.apify.com/v2/acts/{actor_id}/run-sync-get-dataset-items?timeout=45"
+    if actor_id == "altimis~scweet":
+        since_date = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+        body_dict: dict[str, Any] = {
+            "scrape": "tweets",
+            "search_terms": search_terms,
+            "search_sort": "Latest",
+            "max_items": max(100, max_items),
+            "since": since_date,
+        }
+    else:
+        body_dict = {
+            "searchTerms": search_terms,
+            "maxItems": max_items,
+            "sort": "Latest",
+        }
     req = urllib.request.Request(
         url,
-        data=payload,
+        data=json.dumps(body_dict).encode("utf-8"),
         headers={"Authorization": f"Bearer {apify_token}", "Content-Type": "application/json"},
         method="POST",
     )
@@ -574,25 +615,34 @@ def _apify_query_once(apify_token: str, search_terms: list[str], max_items: int 
             pass
         raise RuntimeError(f"HTTP {e.code} {e.reason}: {err_body}") from e
     if not isinstance(rows, list):
-        print(f"[SRC] Apify ({APIFY_ACTOR_ID}) returned unexpected payload: {str(rows)[:300]}")
+        print(f"[SRC] Apify ({actor_id}) returned unexpected payload: {str(rows)[:300]}")
+        return None
+    if rows and isinstance(rows[0], dict):
+        print(f"[SRC] Apify ({actor_id}) returned {len(rows)} row(s); sample keys={list(rows[0].keys())[:12]}")
+    else:
+        print(f"[SRC] Apify ({actor_id}) returned 0 rows.")
         return None
     for it in rows:
         if not isinstance(it, dict):
             continue
-        tid = str(it.get("id") or "").strip()
-        author = it.get("author") if isinstance(it.get("author"), dict) else {}
-        handle = str(author.get("userName") or it.get("username") or "").strip().lstrip("@")
-        if tid.isdigit() and handle:
-            canonical = f"https://x.com/{handle}/status/{tid}"
-            verified = _verify_x_status_url(canonical)
-            if verified:
-                print(f"[SRC] Verified live X media post via Apify ({APIFY_ACTOR_ID}): {verified[0]}")
-                return {"title": verified[1], "url": verified[0]}
+        if it.get("isReply") or it.get("is_reply"):
+            continue
+        tw = it.get("tweet") if isinstance(it.get("tweet"), dict) else {}
+        text = str(it.get("text") or tw.get("text") or "").lower()
+        if text and kw_tokens and not all(tok in text for tok in kw_tokens):
+            continue
+        canonical = _extract_x_status_from_row(it)
+        if not canonical:
+            continue
+        verified = _verify_x_status_url(canonical)
+        if verified:
+            print(f"[SRC] Verified live X media post via Apify ({actor_id}): {verified[0]}")
+            return {"title": verified[1], "url": verified[0]}
     return None
 
 
 def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[str, str] | None:
-    """Search authoritative media timelines via Apify (feedminer~x-tweet-scraper)."""
+    """Search authoritative media posts via Apify (feedminer primary, altimis~scweet fallback)."""
     if not apify_token or not query_keywords.strip():
         return None
     words = query_keywords.strip().split()
@@ -601,15 +651,24 @@ def fetch_x_media_post_via_apify(apify_token: str, query_keywords: str) -> dict[
     candidates = [" ".join(words[:3])]
     if len(words) > 2:
         candidates.append(" ".join(words[:2]))
-    for kw in candidates:
-        terms = [f"from:{h} {kw} -filter:replies" for h in _MEDIA_HANDLES]
-        try:
-            hit = _apify_query_once(apify_token, terms, max_items=10)
-            if hit:
-                return hit
-            print(f"[SRC] Apify ({APIFY_ACTOR_ID}) returned no matching media tweets for: {kw!r}")
-        except Exception as exc:
-            print(f"[SRC] Apify X search failed for {kw!r} ({exc})")
+    actors = [APIFY_ACTOR_ID]
+    if APIFY_FALLBACK_ACTOR_ID != APIFY_ACTOR_ID:
+        actors.append(APIFY_FALLBACK_ACTOR_ID)
+    for actor_id in actors:
+        for kw in candidates:
+            kw_tokens = [w.lower() for w in kw.split() if len(w) >= 2]
+            if actor_id == "altimis~scweet":
+                joined_handles = " OR ".join(f"from:{h}" for h in _MEDIA_HANDLES)
+                terms = [f"({joined_handles}) {kw} -filter:replies"]
+            else:
+                terms = [f"from:{h} {kw}" for h in _MEDIA_HANDLES]
+            try:
+                hit = _apify_query_once(apify_token, terms, actor_id=actor_id, kw_tokens=kw_tokens, max_items=10)
+                if hit:
+                    return hit
+                print(f"[SRC] Apify ({actor_id}) returned no matching media tweets for: {kw!r}")
+            except Exception as exc:
+                print(f"[SRC] Apify ({actor_id}) search failed for {kw!r} ({exc})")
     return None
 
 
