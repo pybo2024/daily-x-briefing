@@ -123,5 +123,10 @@
     "title": "谷歌披露测试环境遭黑客入侵，两款Gemini模型代码被盗",
     "fingerprint": "google_gemini_code_stolen",
     "ts": "2026-12-30T01:01:28.111984+08:00"
+  },
+  "us_7yr_treasury_auct_bbf99005": {
+    "title": "美440亿七年期美债拍卖惨淡，十年期收益率冲至5.07%",
+    "fingerprint": "us_7yr_treasury_auction_weak",
+    "ts": "2026-12-30T03:01:24.038774+08:00"
   }
 }
