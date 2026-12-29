@@ -118,5 +118,10 @@
     "title": "古巴宣布与美断交并驱逐美外交官，美股承压邮轮领跌",
     "fingerprint": "cuba_severs_diplomatic_ties_us",
     "ts": "2026-12-29T00:01:25.880560+08:00"
+  },
+  "google_gemini_code_s_7ae2d2e3": {
+    "title": "谷歌披露测试环境遭黑客入侵，两款Gemini模型代码被盗",
+    "fingerprint": "google_gemini_code_stolen",
+    "ts": "2026-12-30T01:01:28.111984+08:00"
   }
 }
