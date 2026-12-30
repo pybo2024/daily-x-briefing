@@ -133,5 +133,10 @@
     "title": "伊朗革命卫队称霍尔木兹海峡两艘油轮爆炸起火并警告美军",
     "fingerprint": "irgc_tanker_explosion_hormuz",
     "ts": "2026-12-30T15:01:26.038262+08:00"
+  },
+  "eia_crude_stocks_sur_8a13c772": {
+    "title": "美EIA原油库存意外大增500万桶，WTI原油跌破77美元",
+    "fingerprint": "eia_crude_stocks_surge_oil_drops",
+    "ts": "2026-12-31T00:01:35.714234+08:00"
   }
 }
