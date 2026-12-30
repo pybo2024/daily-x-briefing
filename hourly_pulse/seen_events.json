@@ -128,5 +128,10 @@
     "title": "美440亿七年期美债拍卖惨淡，十年期收益率冲至5.07%",
     "fingerprint": "us_7yr_treasury_auction_weak",
     "ts": "2026-12-30T03:01:24.038774+08:00"
+  },
+  "irgc_tanker_explosio_ff287244": {
+    "title": "伊朗革命卫队称霍尔木兹海峡两艘油轮爆炸起火并警告美军",
+    "fingerprint": "irgc_tanker_explosion_hormuz",
+    "ts": "2026-12-30T15:01:26.038262+08:00"
   }
 }
