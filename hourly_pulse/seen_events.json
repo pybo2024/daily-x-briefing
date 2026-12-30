@@ -143,5 +143,10 @@
     "title": "美法官裁定Truth API或违宪，特朗普媒体早盘重挫8.5%",
     "fingerprint": "djt_truth_api_unconstitutional_ruling",
     "ts": "2026-12-31T01:01:20.731032+08:00"
+  },
+  "spacex_anthropic_gro_12c6c8db": {
+    "title": "纽时爆SpaceX暗用Claude训练Grok，遭Anthropic全面断供",
+    "fingerprint": "spacex_anthropic_grok_distillation_cutoff",
+    "ts": "2026-12-31T03:01:28.613936+08:00"
   }
 }
