@@ -148,5 +148,10 @@
     "title": "纽时爆SpaceX暗用Claude训练Grok，遭Anthropic全面断供",
     "fingerprint": "spacex_anthropic_grok_distillation_cutoff",
     "ts": "2026-12-31T03:01:28.613936+08:00"
+  },
+  "fomc_minutes_hawkish_0e2673a9": {
+    "title": "美联储纪要偏鹰：全员支持继续加息，不排除单次加息超25点",
+    "fingerprint": "fomc_minutes_hawkish_rate_hikes",
+    "ts": "2026-12-31T04:01:22.281975+08:00"
   }
 }
