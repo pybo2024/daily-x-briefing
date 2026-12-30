@@ -138,5 +138,10 @@
     "title": "美EIA原油库存意外大增500万桶，WTI原油跌破77美元",
     "fingerprint": "eia_crude_stocks_surge_oil_drops",
     "ts": "2026-12-31T00:01:35.714234+08:00"
+  },
+  "djt_truth_api_uncons_b8df2814": {
+    "title": "美法官裁定Truth API或违宪，特朗普媒体早盘重挫8.5%",
+    "fingerprint": "djt_truth_api_unconstitutional_ruling",
+    "ts": "2026-12-31T01:01:20.731032+08:00"
   }
 }
