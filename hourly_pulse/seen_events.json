@@ -153,5 +153,10 @@
     "title": "美联储纪要偏鹰：全员支持继续加息，不排除单次加息超25点",
     "fingerprint": "fomc_minutes_hawkish_rate_hikes",
     "ts": "2026-12-31T04:01:22.281975+08:00"
+  },
+  "trump_refined_copper_02179a6d": {
+    "title": "特朗普签署公告对精炼铜征税，LME期铜单日暴涨8%",
+    "fingerprint": "trump_refined_copper_tariff_15pct",
+    "ts": "2026-12-31T14:01:20.589282+08:00"
   }
 }
