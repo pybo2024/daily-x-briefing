@@ -63,7 +63,7 @@ MAX_SEEN = 50
 DEFAULT_ROOT_FOLDER_ID = "1WQJi_JuqApWBUFCL1Uy4X8S0nN9XT1V_"
 MIN_IMG_WIDTH = 400
 MIN_IMG_HEIGHT = 250
-MAX_WEIGHTED_CHARS = 265
+MAX_WEIGHTED_CHARS = 276
 URL_WEIGHT = 23
 
 USER_AGENT = (
@@ -264,13 +264,13 @@ def fetch_and_draft_with_gemini(
   ],
   "image_prompt": "Minimalist editorial financial concept illustration prompt in English, 16:9, no text, no logos, no watermarks, clean dark slate and amber aesthetic",
   "x_search_query": "EXACTLY 2 short English keywords for X search (e.g. Trump chip, Ueda AI, Imperial Brands)",
-  "option_a": "在此填写直接可发布的完整中文推文（80至120字，不要写“方案A”等前缀）。要求：先交代突发事实与关键数据，再点明对美股或相关板块的定价影响。",
-  "option_b": "在此填写直接可发布的完整中文推文（80至120字，不要写“方案B”等前缀）。要求：从交易员视角点出情绪变化、关键验证点与风险控制思路。"
+  "option_a": "在此填写直接可发布的完整中文推文（80至100字，不要写“方案A”等前缀）。要求：先交代突发事实与关键数据，再自然收尾点明定价影响，不要用模板化套话或省略号。",
+  "option_b": "在此填写直接可发布的完整中文推文（80至100字，不要写“方案B”等前缀）。要求：从交易员视角点出情绪变化、关键验证点与风控思路，收尾干脆利落。"
 }}
 ```
 
 【X 推文格式铁律（option_a 与 option_b 必须严格遵守）】：
-1. 单条总加权字符数（中文=2，英文/数字/空格=1）必须控制在 250 以内（绝不超 265）；
+1. 单条正文总加权字符数（中文=2，英文/数字/空格=1）必须控制在 225 以内（因为脚本会在末尾自动附带 24 字符的 X 原推链接，确保总长绝不超 276、绝不被截断）；
 2. 全程使用中文全角标点，换行前必须有标点；
 3. 禁用破折号（——）、禁用 #话题 标签、禁用“你怎么看？”类互动诱饵；
 4. 绝不以 @ 开头；
@@ -1072,22 +1072,48 @@ def main() -> int:
                 x_source_url = apify_src["url"]
                 sources = [apify_src] + sources
     if x_source_url:
+        def _trim_cleanly(body: str, max_body_weight: int) -> str:
+            b = body.strip()
+            if x_weighted_length(b) <= max_body_weight:
+                return b
+            # Prefer trimming at the last complete sentence boundary (。！？)
+            best = ""
+            for m in re.finditer(r"[。！？]", b):
+                cand = b[: m.end()].strip()
+                if x_weighted_length(cand) <= max_body_weight:
+                    best = cand
+            if best and x_weighted_length(best) >= 80:
+                return best
+            # Fallback: trim at the last clause boundary (，；) and close with 。
+            for m in re.finditer(r"[，；]", b):
+                cand = b[: m.start()].rstrip("，；：、 ") + "。"
+                if x_weighted_length(cand) <= max_body_weight:
+                    best = cand
+            if best and x_weighted_length(best) >= 60:
+                return best
+            # Hard fallback: trim character-by-character
+            while x_weighted_length(b) > max_body_weight and len(b) > 10:
+                b = b.rstrip("，。；：！？… ")[:-1].rstrip("，。；：！？… ") + "…"
+            return b
+
         def _attach_x_url(text: str, url: str) -> str:
             t = text.strip()
             if url in t:
                 return t
             combined = f"{t}\n{url}"
-            while x_weighted_length(combined) > MAX_WEIGHTED_CHARS and len(t) > 10:
-                m = re.search(r"\s(\$[A-Za-z][A-Za-z0-9._]{0,9})$", t)
-                if m:
-                    tag = m.group(1)
-                    body = t[: m.start()].rstrip("，。；：！？… ")
-                    body = body[:-1].rstrip("，。；：！？… ")
-                    t = f"{body}… {tag}"
-                else:
-                    t = t.rstrip("，。；：！？… ")[:-1].rstrip("，。；：！？… ") + "…"
-                combined = f"{t}\n{url}"
-            return combined
+            if x_weighted_length(combined) <= MAX_WEIGHTED_CHARS:
+                return combined
+            # Budget for "\n" (1) + URL (23) = 24 weighted chars
+            m = re.search(r"\s(\$[A-Za-z][A-Za-z0-9._]{0,9})$", t)
+            if m:
+                tag = m.group(1)
+                body = t[: m.start()].strip()
+                budget = MAX_WEIGHTED_CHARS - (URL_WEIGHT + 1) - (1 + x_weighted_length(tag))
+                body = _trim_cleanly(body, budget)
+                return f"{body} {tag}\n{url}"
+            budget = MAX_WEIGHTED_CHARS - (URL_WEIGHT + 1)
+            body = _trim_cleanly(t, budget)
+            return f"{body}\n{url}"
 
         option_a = _attach_x_url(option_a, x_source_url)
         option_b = _attach_x_url(option_b, x_source_url)
