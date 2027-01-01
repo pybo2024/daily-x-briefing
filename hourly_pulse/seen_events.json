@@ -178,5 +178,10 @@
     "title": "特朗普回应打击伊朗传闻：尚未做出决定",
     "fingerprint": "trump_iran_strikes_no_decision_yet",
     "ts": "2027-01-01T04:01:27.444653+08:00"
+  },
+  "iran_hormuz_supertan_b4952419": {
+    "title": "伊朗称霍尔木兹海峡4艘油轮触雷，含2艘超大型油轮爆炸起火",
+    "fingerprint": "iran_hormuz_supertankers_mined",
+    "ts": "2027-01-01T21:01:21.939223+08:00"
   }
 }
