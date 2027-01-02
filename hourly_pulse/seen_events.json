@@ -198,5 +198,10 @@
     "title": "IAEA证实伊朗福尔多核设施遇袭，场外暂无辐射异常报告",
     "fingerprint": "iaea_fordow_nuclear_strike",
     "ts": "2027-01-02T17:01:23.820851+08:00"
+  },
+  "us_suspends_hormuz_t_3f1b5dd6": {
+    "title": "美军暂停霍尔木兹海峡护航支持，警告无法保证商船安全",
+    "fingerprint": "us_suspends_hormuz_transit_support",
+    "ts": "2027-01-02T18:01:22.246931+08:00"
   }
 }
