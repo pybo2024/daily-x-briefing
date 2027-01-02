@@ -193,5 +193,10 @@
     "title": "伊朗革命卫队禁止油轮停靠两湾码头，威胁直接打击违规泊位",
     "fingerprint": "irgc_bans_tankers_docking_gulf_terminals",
     "ts": "2027-01-02T15:01:22.297379+08:00"
+  },
+  "iaea_fordow_nuclear__09180951": {
+    "title": "IAEA证实伊朗福尔多核设施遇袭，场外暂无辐射异常报告",
+    "fingerprint": "iaea_fordow_nuclear_strike",
+    "ts": "2027-01-02T17:01:23.820851+08:00"
   }
 }
