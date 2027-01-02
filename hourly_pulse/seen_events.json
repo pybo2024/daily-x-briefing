@@ -208,5 +208,10 @@
     "title": "卡塔尔能源暂停两大港口运营并紧急清空所有油气船舶",
     "fingerprint": "qatarenergy_ports_halt_evacuation",
     "ts": "2027-01-02T19:01:22.869996+08:00"
+  },
+  "irgc_claims_strikes__bab47810": {
+    "title": "伊朗称袭击沙特与阿联酋炼厂，沙特发布危险预警",
+    "fingerprint": "irgc_claims_strikes_saudi_uae_refineries",
+    "ts": "2027-01-02T22:01:29.131384+08:00"
   }
 }
