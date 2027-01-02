@@ -183,5 +183,10 @@
     "title": "伊朗称霍尔木兹海峡4艘油轮触雷，含2艘超大型油轮爆炸起火",
     "fingerprint": "iran_hormuz_supertankers_mined",
     "ts": "2027-01-01T21:01:21.939223+08:00"
+  },
+  "centcom_moab_strike__9ca01f95": {
+    "title": "美以对伊朗发起联合打击，美军投掷炸弹之母且伊朗高官身亡",
+    "fingerprint": "centcom_moab_strike_iran",
+    "ts": "2027-01-02T14:01:25.572703+08:00"
   }
 }
