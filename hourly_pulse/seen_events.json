@@ -188,5 +188,10 @@
     "title": "美以对伊朗发起联合打击，美军投掷炸弹之母且伊朗高官身亡",
     "fingerprint": "centcom_moab_strike_iran",
     "ts": "2027-01-02T14:01:25.572703+08:00"
+  },
+  "irgc_bans_tankers_do_a21b4572": {
+    "title": "伊朗革命卫队禁止油轮停靠两湾码头，威胁直接打击违规泊位",
+    "fingerprint": "irgc_bans_tankers_docking_gulf_terminals",
+    "ts": "2027-01-02T15:01:22.297379+08:00"
   }
 }
