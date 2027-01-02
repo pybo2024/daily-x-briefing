@@ -203,5 +203,10 @@
     "title": "美军暂停霍尔木兹海峡护航支持，警告无法保证商船安全",
     "fingerprint": "us_suspends_hormuz_transit_support",
     "ts": "2027-01-02T18:01:22.246931+08:00"
+  },
+  "qatarenergy_ports_ha_47d46858": {
+    "title": "卡塔尔能源暂停两大港口运营并紧急清空所有油气船舶",
+    "fingerprint": "qatarenergy_ports_halt_evacuation",
+    "ts": "2027-01-02T19:01:22.869996+08:00"
   }
 }
